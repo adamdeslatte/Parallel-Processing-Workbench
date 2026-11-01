@@ -1,5 +1,7 @@
 #include <iostream>
 #include <vector>
+#include <random>
+
 
 using namespace std;
 
@@ -15,6 +17,19 @@ double dot_product(const vector<double>& v1, const vector<double>& v2) {
   }
 
   return sum;
+}
+
+double monte_carlo() {
+  random_device rd;
+  mt19937 gen(rd());
+
+  uniform_real_distribution<double> dis(0.0,1.0);
+
+  double inside = 0;
+  double outside = 0;
+
+  for (int i = 0; i < 1000; i++) {
+  }
 }
 
 int main() {
