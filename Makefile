@@ -2,22 +2,64 @@
 # Serial is the source of truth: its output on a generated input is the
 # expected result that every other implementation is compared against.
 #
-#   make              build everything that is ready
-#   make test         compare thread, mpi, and openmp against serial
-#   make test-thread  compare one implementation (also test-mpi, test-openmp)
-#   make run          run everything that is ready on the generated input
-#   make run-serial   run one implementation (also run-thread, ...)
-#   make clean        remove build/
+# Everything runs in the Docker image, so the whole group gets the same
+# toolchain. From the host:
 #
-# Settings can be overridden, e.g. make test N=1000000 SEED=7 NP=8
+#   make                     build everything that is ready
+#   make docker-test         compare thread, mpi, and openmp against serial
+#   make docker-test-thread  compare one (also docker-test-mpi, docker-test-openmp)
+#   make docker-run          run everything that is ready on the generated input
+#   make docker-run-serial   run one (also docker-run-thread, ...)
+#   make docker-shell        open a shell in the container
+#   make docker-clean        remove build/
+#
+# Settings can be overridden, e.g. make docker-test N=1000000 SEED=7 NP=8
 #
 # Every implementation reads the same stdin as serial.cpp and prints the same
 # two lines: the dot product, then the Monte Carlo estimate. Worker counts:
 # thread takes NP as argv[1], openmp gets OMP_NUM_THREADS, mpi gets mpirun -np,
 # and only rank 0 may print.
 #
-# An implementation whose .cpp is empty, or mpi without an MPI compiler, is
-# reported as SKIPPED rather than failing.
+# An implementation whose .cpp is empty is reported as SKIPPED rather than
+# failing.
+
+IMPLS    := serial thread mpi openmp
+PARALLEL := $(filter-out serial,$(IMPLS))
+
+# The image sets IN_CONTAINER. Inside it, the targets below do the real work.
+# On the host, only the docker-* wrappers exist.
+ifndef IN_CONTAINER
+
+IMAGE := starving-philosophers
+
+# Runs as the host user so files in build/ aren't owned by root.
+DOCKER_RUN := docker run --rm --user $(shell id -u):$(shell id -g) \
+              -v "$(CURDIR)":/work -w /work
+
+.DEFAULT_GOAL := docker-all
+
+.PHONY: docker-image docker-shell
+
+docker-image:
+	@echo "Checking Docker image (the first build takes a few minutes)..."
+	@docker build -q -t $(IMAGE) . > /dev/null
+
+docker-shell: docker-image
+	@$(DOCKER_RUN) -it $(IMAGE) bash
+
+docker-%: docker-image
+	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
+
+HOST_BLOCKED := all run test clean $(IMPLS) \
+                $(addprefix test-,$(PARALLEL)) $(addprefix run-,$(IMPLS))
+
+.PHONY: $(HOST_BLOCKED)
+
+$(HOST_BLOCKED):
+	@echo "This runs in Docker so everyone gets the same toolchain: make docker-$@" >&2
+	@exit 1
+
+else
 
 N    ?= 100000
 SEED ?= 42
@@ -29,14 +71,8 @@ DOT_TOL ?= 2e-5
 # independent 1000-sample estimates of pi.
 MC_TOL  ?= 0.22
 
-# Homebrew's GCC 14.2 can't parse the current macOS SDK headers, which use
-# _Alignof in C++ mode. SDK_FIX works around that, and passing CXX= drops it.
-ifeq ($(origin CXX),default)
-CXX := g++-14
-SDK_FIX := -D_Alignof=alignof
-endif
+CXX      := g++
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
-CXXFLAGS += $(SDK_FIX)
 MPICXX   ?= mpic++
 MPIRUN   ?= mpirun
 
@@ -44,19 +80,13 @@ BUILD    := build
 INPUT    := $(BUILD)/input_$(N)_$(SEED).txt
 EXPECTED := $(BUILD)/expected_$(N)_$(SEED).txt
 
-IMPLS    := serial thread mpi openmp
-PARALLEL := $(filter-out serial,$(IMPLS))
-
 RUN_serial := $(BUILD)/serial
 RUN_thread := $(BUILD)/thread $(NP)
 RUN_openmp := OMP_NUM_THREADS=$(NP) $(BUILD)/openmp
 RUN_mpi    := $(MPIRUN) -np $(NP) $(BUILD)/mpi
 
 EMPTY  := $(foreach p,$(IMPLS),$(if $(shell test -s $(p).cpp && echo y),,$(p)))
-NO_MPI := $(if $(and $(shell command -v $(MPICXX)),$(shell command -v $(MPIRUN))),,mpi)
-READY  := $(filter-out $(EMPTY) $(NO_MPI),$(IMPLS))
-
-skip_reason = $(if $(filter $(1),$(EMPTY)),not implemented,$(MPICXX) or $(MPIRUN) not found)
+READY  := $(filter-out $(EMPTY),$(IMPLS))
 
 READY_TESTS   := $(addprefix test-,$(filter $(READY),$(PARALLEL)))
 SKIPPED_TESTS := $(addprefix test-,$(filter-out $(READY),$(PARALLEL)))
@@ -70,7 +100,7 @@ all: $(IMPLS)
 $(READY): %: $(BUILD)/%
 
 $(filter-out $(READY),$(IMPLS)):
-	@echo "SKIP  $@  $(call skip_reason,$@)"
+	@echo "SKIP  $@  not implemented"
 
 $(BUILD):
 	@mkdir -p $@
@@ -85,7 +115,7 @@ $(BUILD)/openmp: openmp.cpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -fopenmp $< -o $@
 
 $(BUILD)/mpi: mpi.cpp | $(BUILD)
-	OMPI_CXX=$(CXX) MPICH_CXX=$(CXX) $(MPICXX) $(CXXFLAGS) $< -o $@
+	$(MPICXX) $(CXXFLAGS) $< -o $@
 
 $(INPUT): tests/gen_input.sh | $(BUILD)
 	tests/gen_input.sh $(N) $(SEED) > $@
@@ -106,7 +136,7 @@ $(READY_TESTS): test-%: $(BUILD)/% $(EXPECTED)
 	@tests/compare.sh $* $(EXPECTED) $(BUILD)/$*.out $(DOT_TOL) $(MC_TOL)
 
 $(SKIPPED_TESTS):
-	@echo "SKIP  $(@:test-%=%)  $(call skip_reason,$(@:test-%=%))"
+	@echo "SKIP  $(@:test-%=%)  not implemented"
 
 run: $(addprefix run-,$(IMPLS))
 
@@ -115,7 +145,9 @@ $(READY_RUNS): run-%: $(BUILD)/% $(INPUT)
 	@$(RUN_$*) < $(INPUT)
 
 $(SKIPPED_RUNS):
-	@echo "SKIP  $(@:run-%=%)  $(call skip_reason,$(@:run-%=%))"
+	@echo "SKIP  $(@:run-%=%)  not implemented"
 
 clean:
 	rm -rf $(BUILD)
+
+endif
