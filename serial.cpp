@@ -1,8 +1,19 @@
 #include <iostream>
 #include <vector>
 #include <random>
+#include <cstdint>
 
 using namespace std;
+
+const int M = 3;
+const int NUM = 100;
+
+void fillArray(vector<int>& data) {
+  for (size_t i = 0; i < data.size(); i++) {
+    uint64_t r = i % M;
+    data[i] = (r * r % M + 3 * r % M + 7) % M;
+  }
+}
 
 double dot_product(const vector<double>& v1, const vector<double>& v2) {
   if (v1.size() != v2.size()) {
@@ -11,7 +22,7 @@ double dot_product(const vector<double>& v1, const vector<double>& v2) {
   
   double sum = 0;
 
-  for (int i = 0; i < v1.size() && i < v2.size(); i++) {
+  for (size_t i = 0; i < v1.size() && i < v2.size(); i++) {
     sum += v1[i] * v2[i];
   }
 
@@ -49,6 +60,13 @@ int main() {
   for(auto& i: v1) cin >> i;
   for(auto& i: v2) cin >> i;
 
+  vector<int> data(NUM);
+  fillArray(data);
+
   cout << dot_product(v1, v2) << "\n";
   cout << monte_carlo() << "\n";
+  for(const int& i: data) {
+    cout << i << " ";
+  }
+  cout << "\n";
 }
