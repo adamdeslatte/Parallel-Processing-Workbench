@@ -10,15 +10,22 @@
 #   make docker-test-thread  compare one (also docker-test-mpi, docker-test-openmp)
 #   make docker-run          run everything that is ready on the generated input
 #   make docker-run-serial   run one (also docker-run-thread, ...)
+#   make docker-bench        compare running times, see below
 #   make docker-shell        open a shell in the container
 #   make docker-clean        remove build/
 #
 # Settings can be overridden, e.g. make docker-test N=1000000 SEED=7 NP=8
 #
 # Every implementation reads the same stdin as serial.cpp and prints the same
-# two lines: the dot product, then the Monte Carlo estimate. Worker counts:
+# three lines: the dot product, the Monte Carlo estimate, and the filled array.
+# Worker counts:
 # thread takes NP as argv[1], openmp gets OMP_NUM_THREADS, mpi gets mpirun -np,
 # and only rank 0 may print.
+#
+# docker-bench runs each implementation REPS times and prints the median time
+# of each section, reported through Timer in timing.h. Input parsing isn't
+# timed, since it's serial everywhere and would hide any speedup. Use a large
+# input, e.g. make docker-bench N=10000000
 #
 # An implementation whose .cpp is empty is reported as SKIPPED rather than
 # failing.
@@ -50,7 +57,7 @@ docker-shell: docker-image
 docker-%: docker-image
 	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
 
-HOST_BLOCKED := all run test clean $(IMPLS) \
+HOST_BLOCKED := all run test bench clean $(IMPLS) \
                 $(addprefix test-,$(PARALLEL)) $(addprefix run-,$(IMPLS))
 
 .PHONY: $(HOST_BLOCKED)
@@ -64,6 +71,7 @@ else
 N    ?= 100000
 SEED ?= 42
 NP   ?= 4
+REPS ?= 5
 
 # Relative, since serial prints 6 significant digits.
 DOT_TOL ?= 2e-5
@@ -92,8 +100,10 @@ READY_TESTS   := $(addprefix test-,$(filter $(READY),$(PARALLEL)))
 SKIPPED_TESTS := $(addprefix test-,$(filter-out $(READY),$(PARALLEL)))
 READY_RUNS    := $(addprefix run-,$(READY))
 SKIPPED_RUNS  := $(addprefix run-,$(filter-out $(READY),$(IMPLS)))
+READY_BENCHES := $(addprefix bench-,$(READY))
 
-.PHONY: all run test clean $(IMPLS) $(READY_TESTS) $(SKIPPED_TESTS) $(READY_RUNS) $(SKIPPED_RUNS)
+.PHONY: all run test bench clean $(IMPLS) $(READY_TESTS) $(SKIPPED_TESTS) \
+        $(READY_RUNS) $(SKIPPED_RUNS) $(READY_BENCHES)
 
 all: $(IMPLS)
 
@@ -105,16 +115,16 @@ $(filter-out $(READY),$(IMPLS)):
 $(BUILD):
 	@mkdir -p $@
 
-$(BUILD)/serial: serial.cpp | $(BUILD)
+$(BUILD)/serial: serial.cpp timing.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) $< -o $@
 
-$(BUILD)/thread: thread.cpp | $(BUILD)
+$(BUILD)/thread: thread.cpp timing.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -pthread $< -o $@
 
-$(BUILD)/openmp: openmp.cpp | $(BUILD)
+$(BUILD)/openmp: openmp.cpp timing.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -fopenmp $< -o $@
 
-$(BUILD)/mpi: mpi.cpp | $(BUILD)
+$(BUILD)/mpi: mpi.cpp timing.h | $(BUILD)
 	$(MPICXX) $(CXXFLAGS) $< -o $@
 
 $(INPUT): tests/gen_input.sh | $(BUILD)
@@ -146,6 +156,15 @@ $(READY_RUNS): run-%: $(BUILD)/% $(INPUT)
 
 $(SKIPPED_RUNS):
 	@echo "SKIP  $(@:run-%=%)  not implemented"
+
+bench: $(READY_BENCHES)
+	@tests/bench_report.sh $(BUILD) $(READY)
+
+$(READY_BENCHES): bench-%: $(BUILD)/% $(INPUT)
+	@echo "Timing $* ($(REPS) runs)..."
+	@for i in $$(seq $(REPS)); do \
+	  $(RUN_$*) < $(INPUT) 2>&1 > /dev/null; \
+	done | awk '$$1 == "time"' > $(BUILD)/$*.times
 
 clean:
 	rm -rf $(BUILD)

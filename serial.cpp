@@ -2,11 +2,12 @@
 #include <vector>
 #include <random>
 #include <cstdint>
+#include "timing.h"
 
 using namespace std;
 
 const int M = 3;
-const int NUM = 100;
+const int NUM = 100000000;
 
 void fillArray(vector<int>& data) {
   for (size_t i = 0; i < data.size(); i++) {
@@ -38,7 +39,7 @@ double monte_carlo() {
   double inside = 0;
   double outside = 0;
 
-  for (int i = 0; i < 1000; i++) {
+  for (int i = 0; i < 1000000; i++) {
     double x = dis(gen);
     double y = dis(gen);
 
@@ -61,12 +62,16 @@ int main() {
   for(auto& i: v2) cin >> i;
 
   vector<int> data(NUM);
-  fillArray(data);
 
-  cout << dot_product(v1, v2) << "\n";
-  cout << monte_carlo() << "\n";
-  for(const int& i: data) {
-    cout << i << " ";
-  }
+  Timer timer;
+  fillArray(data);
+  timer.report("fill");
+  double dot = dot_product(v1, v2);
+  timer.report("dot");
+  double pi = monte_carlo();
+  timer.report("monte_carlo");
+
+  cout << dot << "\n";
+  cout << pi << "\n";
   cout << "\n";
 }
