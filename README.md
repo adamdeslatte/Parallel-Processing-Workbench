@@ -8,7 +8,7 @@ compares their running times. A config on stdin picks the workload and mode.
 |--------------|--------------------------------------------------------------|
 | `SEQUENTIAL` | Finished                                                     |
 | `OPENMP`     | Finished                                                     |
-| `STD_THREAD` | Not started. `src/threads.cpp` holds placeholders so it builds |
+| `STD_THREAD` | Implemented with STATIC, CYCLIC, and DYNAMIC scheduling |
 | `MPI`        | Not in this milestone                                        |
 | `COMPARE`    | Not in this milestone. Needs all four models                 |
 | `TRACE`      | Not in this milestone                                        |
@@ -102,7 +102,8 @@ Ctrl-D.
 | `src/main.cpp`       | Reads and checks the config, makes the data, runs the model, and prints the report |
 | `src/sequential.cpp` | `fillArray`, `dot_product`, and `monte_carlo`, the source of truth       |
 | `src/openmp.cpp`     | The same three functions with OpenMP, using `schedule(runtime)`          |
-| `src/threads.cpp`    | The `std::thread` versions. Placeholders for now                         |
+| `src/threads.cpp`    | The three workloads using `std::thread`                         |
+| `src/thread_scheduler.h` | Thread scheduling, joining, and partial-result reduction |
 | `src/timing.cpp`     | Timing. To do                                                            |
 | `src/validation.cpp` | Validation. To do                                                        |
 
@@ -179,11 +180,13 @@ with the code, and update the status table above.
 
 ### STD_THREAD
 
-`STD_THREAD` is already in both lists, so its 9 `valid_` cases fail until
-`src/threads.cpp` replaces the placeholders with `fillArray_threads`,
-`dot_product_threads`, and `monte_carlo_threads`, declared in `src/common.h`.
-Each splits the work among `cfg.threads` threads using `cfg.schedule` and
-`cfg.chunk`. `main.cpp` already calls them.
+`STD_THREAD` implements all three workloads in `src/threads.cpp`.
+`src/thread_scheduler.h` creates and joins workers, using contiguous blocks
+for STATIC, round-robin chunks for CYCLIC, and a mutex-protected chunk counter
+for DYNAMIC. Each worker accumulates local results before the final reduction.
+The functions use `cfg.threads`, `cfg.schedule`, and `cfg.chunk` and are already
+called by `main.cpp`. Thread tests still require the unfinished validation
+code to print `VALID: YES`.
 
 ### Later milestones
 
