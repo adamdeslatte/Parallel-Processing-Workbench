@@ -5,17 +5,29 @@
 # Everything runs in the Docker image, so the whole group gets the same
 # toolchain. From the host:
 #
-#   make                                      build the program
-#   make docker-run CONFIG=tests/cases/x.txt  run one config
-#   make docker-test                          run every case in tests/cases
-#   make docker-shell                         open a shell in the container
-#   make docker-clean                         remove build/
+#   make                    build the program
+#   make docker-run         run it, see below
+#   make docker-input       type a config, press Ctrl-D, and run it
+#   make docker-test        run every case in tests/cases
+#   make docker-cases       regenerate tests/cases
+#   make docker-shell       open a shell in the container
+#   make docker-clean       remove build/
 #
-# tests/launch.sh starts the program under mpirun when the config's mode needs
-# MPI, with PROCESSES ranks. NP=n overrides that rank count, and NP=0 runs
-# without mpirun, e.g. to test a mismatched or missing launcher:
+# docker-run builds a config from defaults (DOT, SEQUENTIAL, SIZE 1000000),
+# and any config field set on the command line replaces its default.
+# CONFIG=FILE starts from a file instead, and fields still override it:
 #
-#   make docker-run CONFIG=tests/cases/x.txt NP=2
+#   make docker-run MODE=OPENMP WORKLOAD=PI THREADS=8
+#   make docker-run MODE=STD_THREAD SCHEDULE=DYNAMIC CHUNK=500
+#   make docker-run CONFIG=tests/cases/bad_size_zero.txt
+#   make docker-run CONFIG=tests/cases/valid_dot_openmp_static.txt SIZE=10000000
+#
+# The config that ran is saved as build/run.txt. tests/launch.sh starts the
+# program under mpirun when the mode needs MPI, with PROCESSES ranks. NP=n
+# launches n ranks for any mode instead, and NP=0 runs without mpirun, e.g. to
+# test a mismatched or missing launcher:
+#
+#   make docker-run MODE=MPI PROCESSES=4 NP=2
 #
 # Each test case is tests/cases/NAME.txt, a config, and NAME.expect, lines
 # that must all appear in the output. An optional NAME.np holds an NP value.
@@ -32,7 +44,11 @@ DOCKER_RUN := docker run --rm --user $(shell id -u):$(shell id -g) \
 
 .DEFAULT_GOAL := docker-all
 
-.PHONY: docker-image docker-shell
+# A terminal when stdin is the keyboard, so typing works. Piped input, as in
+# make docker-input < config.txt, gets plain -i instead.
+TTY := $(shell [ -t 0 ] && echo t)
+
+.PHONY: docker-image docker-shell docker-input
 
 docker-image:
 	@echo "Checking Docker image (the first build takes a few minutes)..."
@@ -41,10 +57,13 @@ docker-image:
 docker-shell: docker-image
 	@$(DOCKER_RUN) -it $(IMAGE) bash
 
+docker-input: docker-image
+	@$(DOCKER_RUN) -i$(TTY) $(IMAGE) make input
+
 docker-%: docker-image
 	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
 
-HOST_BLOCKED := all run test clean
+HOST_BLOCKED := all run input test cases clean
 
 .PHONY: $(HOST_BLOCKED)
 
@@ -71,7 +90,12 @@ SRCS  := $(wildcard src/*.cpp)
 HDRS  := $(wildcard src/*.h)
 CASES := $(wildcard tests/cases/*.txt)
 
-.PHONY: all run test clean
+# Config fields that can be set on the command line. Only command-line values
+# count, so environment variables with the same names are ignored.
+FIELDS   := WORKLOAD MODE MODEL SIZE THREADS PROCESSES SCHEDULE CHUNK SEED REPETITIONS
+SETTINGS := $(foreach f,$(FIELDS),$(if $(filter command line,$(origin $(f))),$(f)=$($(f))))
+
+.PHONY: all run input test cases clean
 
 all: $(PROG)
 
@@ -87,12 +111,14 @@ else
 endif
 
 run: $(PROG)
-ifndef CONFIG
-	@echo "Pick a config to run: make docker-run CONFIG=tests/cases/NAME.txt" >&2
-	@exit 1
-else
-	@tests/launch.sh $(CONFIG)
-endif
+	@tests/make_config.sh $(if $(CONFIG),--base $(CONFIG)) $(SETTINGS) > $(BUILD)/run.txt
+	@tests/launch.sh $(BUILD)/run.txt
+
+# Saves stdin as build/input.txt, then runs it the same way as docker-run.
+input: $(PROG)
+	@if [ -t 0 ]; then echo "Type a config, then press Ctrl-D on a new line:" >&2; fi
+	@cat > $(BUILD)/input.txt
+	@tests/launch.sh $(BUILD)/input.txt
 
 # Runs every case, even after a failure, so one failure doesn't hide others.
 test: $(PROG)
@@ -121,6 +147,9 @@ test: $(PROG)
 	done; \
 	if [ $$count -eq 0 ]; then echo "No test cases in tests/cases yet"; fi; \
 	exit $$status
+
+cases:
+	tests/make_cases.sh
 
 clean:
 	rm -rf $(BUILD)

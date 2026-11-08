@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Runs build/prog with CONFIG on stdin. Modes that need MPI (MPI, COMPARE, and
-# TRACE with MODEL MPI) start under mpirun with PROCESSES ranks. Every other
-# mode runs as a single process.
+# Runs build/prog with CONFIG on stdin. Modes that need MPI (MPI and COMPARE)
+# start under mpirun with PROCESSES ranks. Every other mode runs as a single
+# process.
 #
 # NP overrides the rank count, so tests can launch with a count that doesn't
 # match the config. NP=0 runs without mpirun, even for an MPI mode. Counts
-# above MAX_NP (64 by default) launch one rank instead.
+# above MAX_NP (64 by default) launch one rank instead. Until the program
+# uses MPI, it always runs as a single process.
 #
 # Usage: [NP=n] [MAX_NP=n] launch.sh CONFIG
 set -euo pipefail
@@ -20,13 +21,13 @@ field() {
 }
 
 mode=$(field MODE)
-model=$(field MODEL)
-np=${NP:-$(field PROCESSES)}
 
-if [[ $mode == MPI || $mode == COMPARE || ($mode == TRACE && $model == MPI) ]]; then
-  needs_mpi=yes
+if [[ -n ${NP:-} ]]; then
+    np=$NP
+elif [[ $mode == MPI || $mode == COMPARE ]]; then
+    np=$(field PROCESSES)
 else
-  needs_mpi=no
+    np=0
 fi
 
 # A missing, malformed, or huge PROCESSES still launches one rank, so the
@@ -34,12 +35,22 @@ fi
 # starting thousands of processes.
 max_np=${MAX_NP:-64}
 if [[ ! $np =~ ^[0-9]+$ ]] || ((10#$np > max_np)); then
-  np=1
+    np=1
 fi
 np=$((10#$np))
 
-if [[ $needs_mpi == yes && $np -gt 0 ]]; then
-  exec mpirun -np "$np" "$prog" < "$config"
-else
-  exec "$prog" < "$config"
+# A program that doesn't use MPI yet doesn't link the MPI library. Started
+# under mpirun, it would run as several separate copies that each print, so
+# run it as one process instead.
+if ! ldd "$prog" | grep -q libmpi; then
+    np=0
 fi
+
+# Without --bind-to none, Open MPI pins each of 2 ranks to a single CPU, so
+# rank 0's std::thread and OpenMP threads in COMPARE would share one core.
+if ((np > 0)); then
+    exec mpirun --bind-to none -np "$np" "$prog" < "$config"
+else
+    exec "$prog" < "$config"
+fi
+
