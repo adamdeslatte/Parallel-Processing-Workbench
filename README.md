@@ -1,8 +1,24 @@
 # starving-philosophers
 
-Dot product, fill array, and Monte Carlo estimation of pi, implemented in serial and with
-`std::thread`, MPI, and OpenMP. The serial program is the source of truth, and
-each parallel implementation is tested against it.
+Runs three workloads (LOOP, DOT, and PI) sequentially and in parallel with
+`std::thread`, OpenMP, and MPI, checks each against the sequential result, and
+compares their running times. A config on stdin picks the workload and mode.
+
+| Mode         | Status                                                       |
+|--------------|--------------------------------------------------------------|
+| `SEQUENTIAL` | Finished                                                     |
+| `OPENMP`     | Finished                                                     |
+| `STD_THREAD` | Not started. `src/threads.cpp` holds placeholders so it builds |
+| `MPI`        | Not in this milestone                                        |
+| `COMPARE`    | Not in this milestone. Needs all four models                 |
+| `TRACE`      | Not in this milestone                                        |
+
+Modes that aren't in this milestone report `STATUS: UNSUPPORTED_MODE`.
+
+Timing and validation are still to do. The program runs each model once and
+prints its `RESULT` and `CHECKSUM`, but no times and no `VALID` line yet.
+`TODO` comments in `src/main.cpp`, `src/timing.cpp`, `src/validation.cpp`,
+and `src/common.h` mark where that code goes.
 
 ## Setup
 
@@ -11,59 +27,170 @@ make sure it's running. Everything builds and runs in the container, so you
 don't need a compiler or MPI on your own machine. Edit the code on your machine
 as usual, since the repo is mounted into the container.
 
-## Usage
+## Running
+
+`make docker-run` builds the program and runs it. Set any config field on the
+command line, and the rest keep their defaults:
 
 ```sh
-make                     # build everything that is ready
-make docker-test         # compare thread, mpi, and openmp against serial
-make docker-test-thread  # compare one (also docker-test-mpi, docker-test-openmp)
-make docker-run          # run everything that is ready on the generated input
-make docker-run-serial   # run one (also docker-run-thread, ...)
-make docker-bench        # compare running times
-make docker-shell        # open a shell in the container
-make docker-clean        # remove build/
+make docker-run                                    # DOT, SEQUENTIAL, SIZE 1000000
+make docker-run MODE=OPENMP WORKLOAD=PI THREADS=8
+make docker-run MODE=OPENMP SCHEDULE=DYNAMIC CHUNK=500 REPETITIONS=10
+make docker-run MODE=STD_THREAD WORKLOAD=LOOP SCHEDULE=CYCLIC CHUNK=100
 ```
 
-Settings can be overridden. The defaults are `N=100000`, `SEED=42`, and `NP=4`:
+| Field         | Default      | Values                                                    |
+|---------------|--------------|-----------------------------------------------------------|
+| `WORKLOAD`    | `DOT`        | `LOOP`, `DOT`, `PI`                                       |
+| `MODE`        | `SEQUENTIAL` | `SEQUENTIAL`, `STD_THREAD`, `OPENMP`, `MPI`, `COMPARE`, `TRACE` |
+| `MODEL`       | none         | `STD_THREAD`, `OPENMP`, `MPI`. Required for `TRACE` only  |
+| `SIZE`        | `1000000`    | Iterations, elements, or points                           |
+| `THREADS`     | `4`          | `std::thread` or OpenMP threads                           |
+| `PROCESSES`   | `4`          | MPI ranks                                                 |
+| `SCHEDULE`    | `STATIC`     | `STATIC`, `CYCLIC`, `DYNAMIC`                             |
+| `CHUNK`       | `1000`       | Chunk size for `CYCLIC` and `DYNAMIC`                     |
+| `SEED`        | `12345`      | Base random seed                                          |
+| `REPETITIONS` | `5`          | Timed runs to average                                     |
+
+To run a config file, pass `CONFIG`. Fields on the command line still override
+it, and with none the file reaches the program exactly as written, mistakes
+included:
 
 ```sh
-make docker-test N=1000000 SEED=7 NP=8
+make docker-run CONFIG=tests/cases/bad_size_zero.txt
+make docker-run CONFIG=tests/cases/valid_dot_openmp_static.txt SIZE=10000000
 ```
 
-An implementation with an empty `.cpp` file shows as `SKIP`. GitHub Actions runs
-`make docker-test` on every push and pull request.
+To type a config yourself, run `make docker-input`, enter the lines, then
+press Ctrl-D on a new line. It also reads a piped file, as in
+`make docker-input < my_config.txt`.
 
-## What each implementation must do
+The configs that ran are saved as `build/run.txt` and `build/input.txt`.
+The program runs as one process. Once it uses MPI, `MPI` and `COMPARE` will
+start under `mpirun --bind-to none` with `PROCESSES` ranks. `tests/launch.sh` switches to that by itself when the
+program links the MPI library. `NP=n` then launches `n` ranks for any mode
+instead, and `NP=0` runs without `mpirun`.
 
-Read the same stdin as `serial.cpp` and print the same three lines: the dot
-product, the Monte Carlo estimate, and the filled array. `NP` reaches each
-program differently:
-
-| Program  | How it gets `NP`                       |
-|----------|----------------------------------------|
-| `thread` | `argv[1]`                              |
-| `openmp` | `OMP_NUM_THREADS`                      |
-| `mpi`    | `mpirun -np`, and only rank 0 prints   |
-
-The dot product must match serial within a relative tolerance of 2e-5, the
-Monte Carlo estimate within 0.22, and the filled array exactly. The Monte Carlo
-tolerance is three standard deviations, so a correct program occasionally fails
-by chance. Rerun before debugging.
-
-To appear in `make docker-bench`, an implementation must also time its sections
-with `Timer` from `timing.h`, as `serial.cpp` does. In `mpi`, only rank 0 reports,
-and each section should end with an `MPI_Barrier` so the slowest rank is counted.
-
-## Comparing running times
-
-`make docker-bench` runs each implementation `REPS` times (5 by default) and
-prints the median time of each section, with its speedup over serial. Input
-parsing isn't timed, since it's serial everywhere and would hide any speedup.
-The default input is too small to measure, so use a large one:
+Other targets:
 
 ```sh
-make docker-bench N=10000000 NP=8
+make                 # build build/prog without running it
+make docker-shell    # open a shell in the container
+make docker-clean    # remove build/
 ```
 
-Only compare times taken on the same machine, and close other heavy programs
-first.
+In `make docker-shell`, the same targets work without the `docker-` prefix,
+e.g. `make run MODE=OPENMP`.
+
+### Without make
+
+In `make docker-shell`, compile everything in `src/` and pipe a config in:
+
+```sh
+g++ -std=c++17 -O2 -Wall -Wextra -fopenmp -pthread src/*.cpp -o prog
+./prog < tests/cases/valid_dot_openmp_static.txt
+```
+
+With no file, `./prog` waits for a config typed on the keyboard, ended with
+Ctrl-D.
+
+## Source files
+
+| File                 | Purpose                                                                  |
+|----------------------|--------------------------------------------------------------------------|
+| `src/common.h`       | `Config` and `Data`, plus the declarations of every model's functions    |
+| `src/main.cpp`       | Reads and checks the config, makes the data, runs the model, and prints the report |
+| `src/sequential.cpp` | `fillArray`, `dot_product`, and `monte_carlo`, the source of truth       |
+| `src/openmp.cpp`     | The same three functions with OpenMP, using `schedule(runtime)`          |
+| `src/threads.cpp`    | The `std::thread` versions. Placeholders for now                         |
+| `src/timing.cpp`     | Timing. To do                                                            |
+| `src/validation.cpp` | Validation. To do                                                        |
+
+`main.cpp` checks the whole config before checking whether its mode is
+supported, so a bad config reports `INVALID_INPUT` whatever its mode.
+`SCHEDULE` and `CHUNK` reach the OpenMP loops through `omp_set_schedule`,
+where `CYCLIC` is `static` scheduling with a chunk size. The thread functions
+get them from `cfg`.
+
+Numbers must be whole and positive, except `SEED`, which can be 0. Beyond
+the size of their type, there's no upper limit, so a huge `SIZE` or
+`THREADS` can run out of memory.
+
+## Results and validation
+
+Before the model runs, `main.cpp` fills the data from `SEED` with
+`mt19937_64`. DOT gets two arrays of values in [-1, 1), and PI gets the x and
+y coordinates of its points in [0, 1). Every model reads the same data, so
+results can be compared exactly.
+
+| Workload | `RESULT`                     | `CHECKSUM`                              |
+|----------|------------------------------|-----------------------------------------|
+| `LOOP`   | Sum of the filled array      | Sum of each value × (index + 1)          |
+| `DOT`    | The dot product              | The dot product × 10^6, rounded         |
+| `PI`     | 4 × points inside ÷ `SIZE`   | Points inside the circle                |
+
+Timing must report the average, best, and worst of `REPETITIONS` runs, and
+validation must check the result against a sequential run. Until both are
+written, the 26 `valid_` and `ok_` test cases fail, because they expect
+`VALID: YES`. The other cases pass.
+
+## Tests
+
+```sh
+make docker-test     # run every case in tests/cases
+make docker-cases    # regenerate tests/cases from tests/make_cases.sh
+```
+
+To run only some cases, list them:
+
+```sh
+make docker-test CASES="tests/cases/valid_dot_openmp_static.txt tests/cases/valid_pi_openmp_dynamic.txt"
+```
+
+Each case is `NAME.txt`, a config, and `NAME.expect`, lines that must all
+appear in the output. An optional `NAME.np` sets the launch rank count. A case
+fails if the program exits with an error or runs for more than 60 seconds,
+which catches ranks that hang on an error path. Each case's output is saved
+as `build/NAME.out`.
+
+| Prefix     | What it checks                                                                        |
+|------------|---------------------------------------------------------------------------------------|
+| `valid_`   | A finished model in every workload and schedule gives `STATUS: OK` and `VALID: YES`   |
+| `unbuilt_` | A model that isn't finished reports `STATUS: UNSUPPORTED_MODE`                        |
+| `ok_`      | Unusual but valid configs: reordered fields, Windows line endings, blank lines, and so on |
+| `bad_`     | Invalid configs report the right status                                               |
+
+The `bad_` cases expect `UNSUPPORTED_MODE` for an unknown `MODE`, and
+`INVALID_INPUT` for everything else. Cases about the rank count and `mpirun`
+are added once `FINISHED` includes `MPI`.
+
+GitHub Actions runs `make docker-test` on every push and pull request.
+
+## Finishing a mode
+
+Once a mode works, add it in two places, which must match:
+
+- `SUPPORTED_MODES` in `src/main.cpp`
+- `FINISHED` in `tests/make_cases.sh`
+
+Then run `make docker-cases`, which turns that mode's `unbuilt_` cases into
+`valid_` cases, and `make docker-test`. Commit the regenerated `tests/cases`
+with the code, and update the status table above.
+
+### STD_THREAD
+
+`STD_THREAD` is already in both lists, so its 9 `valid_` cases fail until
+`src/threads.cpp` replaces the placeholders with `fillArray_threads`,
+`dot_product_threads`, and `monte_carlo_threads`, declared in `src/common.h`.
+Each splits the work among `cfg.threads` threads using `cfg.schedule` and
+`cfg.chunk`. `main.cpp` already calls them.
+
+### Later milestones
+
+MPI and COMPARE need `main.cpp` to start MPI with `MPI_Init_thread` and end
+with `MPI_Finalize`, broadcast the config from rank 0, check the rank count,
+time MPI runs from a barrier to the slowest rank, and print only on rank 0.
+The spec also requires at least 2 ranks for COMPARE and for MPI with
+`DYNAMIC`. COMPARE also needs the other ranks to wait while rank 0 times the
+single-process models. Compile with `mpic++`, which the Makefile already
+does.
