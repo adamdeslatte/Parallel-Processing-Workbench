@@ -1,0 +1,192 @@
+//
+// Created by Joshua Fulton on 11/27/26.
+//
+
+#include "common.h"
+#include <mpi.h>
+#include <stdio.h>
+#include <iostream>
+#include <iomanip>
+#include <vector>
+#include <cstdint>
+
+int formula(int x) {
+    uint64_t r = x % M;
+    return static_cast<int>((r * r % M + 3 * r % M + 7) % M);
+}
+enum tags {
+    wantWork = 1,
+    hereIsWork = 2,
+    stop = 3
+};
+void fillArray_mpi(vector<int>& data, const Config& cfg) {
+    int rank;
+    int size;
+    int dataSize = data.size();
+
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+
+    cout << "Rank: " << rank << endl;
+    cout << "size: " << size << endl;
+
+    if (cfg.schedule == "STATIC") {
+        int slice = dataSize / size;
+        int remainder = dataSize % size;
+        int start = rank * slice + min(rank, remainder);
+        int end = start + slice + (rank < remainder ? 1 : 0);
+        for (int i = start; i < end; ++i) {
+            data[i] = formula(i);
+        }
+    }
+    if (cfg.schedule == "CYCLIC") {
+        int numOfChunks = (dataSize + cfg.chunk - 1) / cfg.chunk;
+        for (int i = rank; i < numOfChunks; i += size) {
+            int start = i * cfg.chunk;
+            int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
+            for (int j = start; j < end; ++j) {
+                data[j] = formula(j);
+            }
+        }
+    }
+    if (cfg.schedule == "DYNAMIC") {
+        if (rank == 0) {
+            int next = 0;
+            int idleWorkers = 0;
+            int workerCount = size - 1;
+            while (idleWorkers < workerCount) {
+                int wantWork = 0;
+                MPI_Status status;
+                MPI_Recv(&wantWork, 1, MPI_INT, MPI_ANY_SOURCE,wantWork, MPI_COMM_WORLD,&status);
+                int src = status.MPI_SOURCE;
+                if (next < dataSize) {
+                    int slice[2];
+                    slice[0] = next;
+                    slice[1] = next + cfg.chunk < dataSize ? next + cfg.chunk : dataSize;
+                    next = slice[1];
+                    MPI_Send(slice, 2, MPI_INT, src, hereIsWork, MPI_COMM_WORLD);
+                } else {
+                    int stopPlease[2] = {10000, 18903285};
+                    MPI_Send(stopPlease, 2, MPI_INT, src, stop, MPI_COMM_WORLD);
+                    ++idleWorkers;
+                }
+            }
+        } else {
+            bool work = true;
+            while (work) {
+                int wantWork = 1;
+                MPI_Send(&wantWork, 1, MPI_INT, 0, wantWork, MPI_COMM_WORLD);
+
+                int slice[2];
+                MPI_Status status;
+                MPI_Recv(slice, 2, MPI_INT, 0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
+                if (status.MPI_TAG == stop) {
+                    work = false;
+                } else {
+                    for (int i = slice[0]; i < slice[1]; ++i) {
+                        data[i] = formula(i);
+                    }
+                }
+            }
+        }
+    }
+}
+double dot_product_mpi(const std::vector<double>& v1,
+    const std::vector<double>& v2,
+    const Config& cfg) {
+
+    double local = 0.0;
+    int curr_rank = 0;
+    int comm_size = 1;
+
+    int data_size = v1.size();
+
+    MPI_Comm_rank(MPI_COMM_WORLD, &curr_rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &comm_size);
+
+    cout << curr_rank << " " << comm_size << endl;
+    if (cfg.schedule == "STATIC") {
+        int slice = data_size / comm_size;
+        int remainder = data_size % comm_size;
+
+        int prev_end = curr_rank * slice + min(curr_rank, remainder);
+        int end = prev_end + slice;
+        if (curr_rank < remainder) ++end;
+
+        for (int i = prev_end; i < end; ++i) {
+            local += v1.at(i) * v2.at(i);
+        }
+    }
+
+    if (cfg.schedule == "CYCLIC") {
+        int numOfChunks = (data_size + cfg.chunk - 1) / cfg.chunk;
+        for (int i = curr_rank; i < numOfChunks; i += comm_size) {
+            int start = i * cfg.chunk;
+            int end = (start + cfg.chunk) < data_size ? start + cfg.chunk : data_size;
+            for (int j = start; j < end; ++j) {
+                local += v1.at(j) * v2.at(j);
+            }
+        }
+    }
+
+    if (cfg.schedule == "DYNAMIC") {
+
+        if (curr_rank == 0) {
+            int next = 0;
+            int idleWorkers = 0;
+            int workerCount = comm_size - 1;
+            double partial = 0.0;
+
+            while (idleWorkers < workerCount) {
+                double workerPart = 0.0;
+                MPI_Status status;
+                MPI_Recv(&workerPart, 1,
+                    MPI_DOUBLE, MPI_ANY_SOURCE,
+                    MPI_ANY_TAG, MPI_COMM_WORLD, &status);
+
+                partial += workerPart;
+                int src = status.MPI_SOURCE;
+                if (next < data_size) {
+                    int slice[2];
+                    slice[0] = next;
+                    slice[1] = next + cfg.chunk < data_size ? next + cfg.chunk : data_size;
+                    next = slice[1];
+                    MPI_Send(slice, 2, MPI_INT, src, hereIsWork, MPI_COMM_WORLD);
+                } else {
+                    int stopPlease[2] = {10000, 18903285};
+                    MPI_Send(stopPlease, 2, MPI_INT, src, stop, MPI_COMM_WORLD);
+                    ++idleWorkers;
+                }
+                local = partial;
+            }
+        } else {
+            double partialSend = 0.0;
+            bool work = true;
+            while (work) {
+                MPI_Send(&partialSend, 1, MPI_DOUBLE, 0, wantWork, MPI_COMM_WORLD);
+                partialSend = 0.0;
+                int slice[2] = {0, 0};
+                MPI_Status status;
+                MPI_Recv(slice, 2, MPI_INT, 0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
+
+                if (status.MPI_TAG == stop) {
+                    work = false;
+                } else {
+                    for (int i = slice[0]; i < slice[1]; ++i) {
+                        partialSend += v1.at(i) * v2.at(i);
+                    }
+                }
+            }
+        }
+    }
+    double global = 0.0;
+    MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    return global;
+
+
+
+
+
+
+    return 0.00;
+}

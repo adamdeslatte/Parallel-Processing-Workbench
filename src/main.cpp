@@ -1,4 +1,5 @@
 #include <omp.h>
+#include <mpi.h>
 
 #include <climits>
 #include <cmath>
@@ -10,11 +11,12 @@
 #include <string>
 #include <vector>
 
+
 #include "common.h"
 
 // The modes this version runs. MPI, COMPARE, and TRACE report
 // UNSUPPORTED_MODE.
-const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP";
+const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP MPI";
 
 // What gets reported for a run.
 struct Result {
@@ -72,6 +74,7 @@ string parse_config(const string& text, Config& cfg) {
   istringstream keys(required);
   string key;
   while (keys >> key) {
+
     if (!fields.count(key)) return "INVALID_INPUT";
   }
   for (const auto& field : fields) {
@@ -159,6 +162,8 @@ void setup_openmp(const Config& cfg) {
   }
 }
 
+
+
 // Runs one model once. Returns the dot product for DOT and the number of
 // points inside the circle for PI. LOOP's answer is the filled array.
 double run_model(const string& model, const Config& cfg, Data& data) {
@@ -169,12 +174,18 @@ double run_model(const string& model, const Config& cfg, Data& data) {
       fillArray_openmp(data.loop);
     } else if (model == "STD_THREAD") {
       fillArray_threads(data.loop, cfg);
+    } else if (model == "MPI") {
+      fillArray_mpi(data.loop, cfg);
     } else {
       fillArray(data.loop);
     }
     return 0;
-  } else if (cfg.workload == "DOT") {
+  }
+  if (cfg.workload == "DOT") {
     if (model == "OPENMP") return dot_product_openmp(data.a, data.b);
+    if (model == "MPI") {
+      return dot_product_mpi(data.a, data.b, cfg);
+    }
     if (model == "STD_THREAD") return dot_product_threads(data.a, data.b, cfg);
     return dot_product(data.a, data.b);
   } else {
@@ -226,9 +237,24 @@ void print_report(const Config& cfg, Result result) {
   // TODO (validation): print VALID: YES or VALID: NO here.
 }
 
-int main() {
+int main(int argc, char** argv) {
+  int provided = 0;
+  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
+  int size = 1;
+  int rank = 0;
+
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+
+  MPI_Comm_size(MPI_COMM_WORLD, &size);
+
+  if (provided < MPI_THREAD_FUNNELED) {
+    if (rank == 0) printf("STATUS: INVALID INPUT\n");
+    return 0;
+  }
+
   Config cfg;
   string status = parse_config(read_config(), cfg);
+
   if (status != "OK") {
     printf("STATUS: %s\n", status.c_str());
     return 0;
@@ -242,5 +268,6 @@ int main() {
   // TODO validation logic
 
   print_report(cfg, result);
+  MPI_Finalize();
   return 0;
 }
