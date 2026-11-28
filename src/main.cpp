@@ -24,6 +24,47 @@ struct Result {
   long long checksum;
 };
 
+
+void broadcast_string(string &str, int rank) {
+  int length = 0;
+
+  if (rank == 0) length = str.length();
+
+  MPI_Bcast(&length, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  if (rank!= 0) str.resize(length);
+  if (length > 0) MPI_Bcast(&str[0], length, MPI_CHAR, 0, MPI_COMM_WORLD);
+}
+
+void broadcast_config(Config& cfg, int rank) {
+  long long size = cfg.size;
+  int threads = cfg.threads;
+  int processes = cfg.processes;
+  long long chunk = cfg.chunk;
+  unsigned long long seed = cfg.seed;
+  int repetitions = cfg.repetitions;
+
+  broadcast_string(cfg.workload, rank);
+  broadcast_string(cfg.schedule, rank);
+  broadcast_string(cfg.mode, rank);
+  broadcast_string(cfg.model, rank);
+  MPI_Bcast(&size, 1, MPI_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&threads, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&processes, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&chunk, 1, MPI_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&seed, 1, MPI_UNSIGNED_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&repetitions, 1, MPI_INT, 0, MPI_COMM_WORLD);
+
+  if (rank != 0) {
+    cfg.size = size;
+    cfg.threads = threads;
+    cfg.processes = processes;
+    cfg.chunk = chunk;
+    cfg.seed = seed;
+    cfg.repetitions = repetitions;
+  }
+
+}
+
 // ---------------------------------------------------------------------------
 // Input parsing
 // ---------------------------------------------------------------------------
@@ -190,6 +231,9 @@ double run_model(const string& model, const Config& cfg, Data& data) {
     return dot_product(data.a, data.b);
   } else {
     if (model == "OPENMP") return monte_carlo_openmp(data.x, data.y);
+    if (model == "MPI") {
+      return monte_carlo_mpi(data.x, data.y, cfg);
+    }
     if (model == "STD_THREAD") return monte_carlo_threads(data.x, data.y, cfg);
     return monte_carlo(data.x, data.y);
   }
@@ -249,16 +293,27 @@ int main(int argc, char** argv) {
 
   if (provided < MPI_THREAD_FUNNELED) {
     if (rank == 0) printf("STATUS: INVALID INPUT\n");
+    MPI_Finalize();
     return 0;
   }
 
   Config cfg;
-  string status = parse_config(read_config(), cfg);
+  string status;
+  if (rank == 0) {
+    status = parse_config(read_config(), cfg);
+  }
+
+  broadcast_string(status, rank);
+
+  // string status = parse_config(read_config(), cfg);
 
   if (status != "OK") {
     printf("STATUS: %s\n", status.c_str());
+    MPI_Finalize();
     return 0;
   }
+
+  broadcast_config(cfg, rank);
 
   Data data = make_data(cfg);
 

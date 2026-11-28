@@ -55,6 +55,7 @@ long long monte_carlo_openmp(const vector<double>& x, const vector<double>& y);
 
 void fillArray_mpi(vector<int>& data, const Config& cfg);
 double dot_product_mpi(const vector<double>& v1, const vector<double>& v2, const Config& cfg);
+long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, const Config& cfg);
 
 // threads.cpp. Each splits the work among cfg.threads threads using
 // cfg.schedule and cfg.chunk.
