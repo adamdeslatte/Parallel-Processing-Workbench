@@ -9,6 +9,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
 
 #include "common.h"
 
@@ -208,22 +211,26 @@ Result summarize(const Config& cfg, const Data& data, double answer) {
   return result;
 }
 
-void print_report(const Config& cfg, Result result) {
-  int workers = cfg.mode == "SEQUENTIAL" ? 1 : cfg.threads;
-  printf("STATUS: OK\n");
-  printf("WORKLOAD: %s\n", cfg.workload.c_str());
-  printf("MODE: %s\n", cfg.mode.c_str());
-  printf("SIZE: %lld\n", cfg.size);
-  printf("WORKERS: %d\n", workers);
-  printf("SCHEDULE: %s\n", cfg.schedule.c_str());
-  printf("RESULT: %.12g\n", result.value);
-  printf("CHECKSUM: %lld\n", result.checksum);
-
-  // TODO (timing): print AVG_TIME_MS, BEST_TIME_MS, and WORST_TIME_MS here.
-
-  printf("REPETITIONS: %d\n", cfg.repetitions);
-
-  // TODO (validation): print VALID: YES or VALID: NO here.
+void print_report(
+    const Config& cfg,
+    Result result,
+    const TimingStats& timing,
+    int workers,
+    bool valid
+) {
+    printf("STATUS: OK\n");
+    printf("WORKLOAD: %s\n", cfg.workload.c_str());
+    printf("MODE: %s\n", cfg.mode.c_str());
+    printf("SIZE: %lld\n", cfg.size);
+    printf("WORKERS: %d\n", workers);
+    printf("SCHEDULE: %s\n", cfg.schedule.c_str());
+    printf("RESULT: %.12g\n", result.value);
+    printf("CHECKSUM: %lld\n", result.checksum);
+    printf("AVG_TIME_MS: %.9f\n", timing.average);
+    printf("BEST_TIME_MS: %.9f\n", timing.best);
+    printf("WORST_TIME_MS: %.9f\n", timing.worst);
+    printf("REPETITIONS: %d\n", cfg.repetitions);
+    printf("VALID: %s\n", valid ? "YES" : "NO");
 }
 
 int main() {
@@ -234,13 +241,93 @@ int main() {
     return 0;
   }
 
-  Data data = make_data(cfg);
+  try {
+        // Input generation is outside all measured intervals
+        Data data = make_data(cfg);
 
-  // TODO timing logic
-  Result result = summarize(cfg, data, run_model(cfg.mode, cfg, data));
+        // Obtain the sequential reference using these exact inputs
+        const double expectedAnswer =
+            run_model("SEQUENTIAL", cfg, data);
 
-  // TODO validation logic
+        vector<int> expectedLoop;
 
-  print_report(cfg, result);
-  return 0;
+        if (cfg.workload == "LOOP") {
+            expectedLoop = data.loop;
+            fill(data.loop.begin(), data.loop.end(), -1);
+        }
+
+        // One unmeasured warmup for the selected model
+        const double warmupAnswer = run_model(cfg.mode, cfg, data);
+
+        bool valid = validate_result(
+            cfg, expectedLoop, expectedAnswer, data, warmupAnswer
+        );
+
+        int workers = 1;
+
+        if (cfg.mode == "STD_THREAD") {
+            workers = cfg.threads;
+        } else if (cfg.mode == "OPENMP") {
+            workers = openmp_workers;
+        }
+
+        vector<double> times;
+        times.reserve(cfg.repetitions);
+
+        Result result = {0, 0};
+
+        for (int trial = 0; trial < cfg.repetitions; ++trial) {
+            // Prevent a previous correct LOOP run from hiding missing writes
+            // Resetting the output buffer is outside the measured interval
+            if (cfg.workload == "LOOP") {
+                fill(data.loop.begin(), data.loop.end(), -1);
+            }
+
+            const auto start = chrono::steady_clock::now();
+
+            const double answer = run_model(cfg.mode, cfg, data);
+
+            // Include result/checksum computation in the measured interval.
+            result = summarize(cfg, data, answer);
+
+            const auto stop = chrono::steady_clock::now();
+
+            const double elapsedMs =
+                chrono::duration<double, milli>(stop - start).count();
+
+            times.push_back(elapsedMs);
+
+            // Validation is outside the measured interval
+            const bool trialValid = validate_result(
+                cfg, expectedLoop, expectedAnswer, data, answer
+            );
+
+            valid = valid && trialValid;
+
+            if (cfg.mode == "OPENMP" &&
+                openmp_workers != workers) {
+                throw runtime_error(
+                    "OpenMP team size changed between trials."
+                );
+            }
+        }
+
+        const TimingStats timing = summarize_times(times);
+        print_report(cfg, result, timing, workers, valid);
+
+        // Retain each measurement for the empirical study
+        // All printing occurs after the timing trials
+        for (size_t trial = 0; trial < times.size(); ++trial) {
+            printf(
+                "TRIAL_TIME_MS: %zu %.9f\n",
+                trial + 1,
+                times[trial]
+            );
+        }
+
+        return valid ? 0 : 1;
+    } catch (const exception& error) {
+        cerr << "Execution failed: " << error.what() << "\n";
+        return 1;
+    }
 }

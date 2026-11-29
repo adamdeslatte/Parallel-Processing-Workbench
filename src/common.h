@@ -46,6 +46,24 @@ void fillArray_threads(vector<int>& data, const Config& cfg);
 double dot_product_threads(const vector<double>& v1, const vector<double>& v2, const Config& cfg);
 long long monte_carlo_threads(const vector<double>& x, const vector<double>& y, const Config& cfg);
 
-// timing.cpp and validation.cpp: TODO, declare their functions here.
+// timing.cpp. Actual team size recorded inside the OpenMP workload
+extern int openmp_workers;
+
+struct TimingStats {
+    double average;
+    double best;
+    double worst;
+};
+
+TimingStats summarize_times(const vector<double>& times);
+
+// validation.cpp
+bool validate_result(
+    const Config& cfg,
+    const vector<int>& expectedLoop,
+    double expectedAnswer,
+    const Data& data,
+    double actualAnswer
+);
 
 #endif
