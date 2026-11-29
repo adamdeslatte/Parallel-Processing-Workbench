@@ -15,10 +15,13 @@ compares their running times. A config on stdin picks the workload and mode.
 
 Modes that aren't in this milestone report `STATUS: UNSUPPORTED_MODE`.
 
-Timing and validation are still to do. The program runs each model once and
-prints its `RESULT` and `CHECKSUM`, but no times and no `VALID` line yet.
-`TODO` comments in `src/main.cpp`, `src/timing.cpp`, `src/validation.cpp`,
-and `src/common.h` mark where that code goes.
+The program performs one unmeasured warm-up followed by REPETITIONS
+measured runs. It reports RESULT, CHECKSUM, average/best/worst elapsed
+times in milliseconds, individual trial times, and VALID: YES or NO.
+Input generation, validation, and printing are excluded from timing.
+Timing uses `std::chrono::steady_clock` and includes workload execution,
+thread synchronization, and result/checksum calculation. OpenMP reports
+the actual team size in `WORKERS`.
 
 ## Setup
 
@@ -104,8 +107,8 @@ Ctrl-D.
 | `src/openmp.cpp`     | The same three functions with OpenMP, using `schedule(runtime)`          |
 | `src/threads.cpp`    | The three workloads using `std::thread`                         |
 | `src/thread_scheduler.h` | Thread scheduling, joining, and partial-result reduction |
-| `src/timing.cpp`     | Timing. To do                                                            |
-| `src/validation.cpp` | Validation. To do                                                        |
+| `src/timing.cpp`     | Calculates average, best, and worst elapsed times |
+| `src/validation.cpp` | Compares workload results against the sequential reference |
 
 `main.cpp` checks the whole config before checking whether its mode is
 supported, so a bad config reports `INVALID_INPUT` whatever its mode.
@@ -121,8 +124,14 @@ the size of their type, there's no upper limit, so a huge `SIZE` or
 
 Before the model runs, `main.cpp` fills the data from `SEED` with
 `mt19937_64`. DOT gets two arrays of values in [-1, 1), and PI gets the x and
-y coordinates of its points in [0, 1). Every model reads the same data, so
-results can be compared exactly.
+y coordinates of its points in [0, 1). Every model reads the same data.
+Validation compares LOOP arrays and PI inside-circle counts exactly.
+DOT uses an absolute-plus-relative tolerance because floating-point
+addition order can change between models and schedules:
+
+```text
+abs(actual - expected) <= 1e-9 + 1e-9 * max(abs(actual), abs(expected))
+```
 
 | Workload | `RESULT`                     | `CHECKSUM`                              |
 |----------|------------------------------|-----------------------------------------|
@@ -130,10 +139,10 @@ results can be compared exactly.
 | `DOT`    | The dot product              | The dot product × 10^6, rounded         |
 | `PI`     | 4 × points inside ÷ `SIZE`   | Points inside the circle                |
 
-Timing must report the average, best, and worst of `REPETITIONS` runs, and
-validation must check the result against a sequential run. Until both are
-written, the 26 `valid_` and `ok_` test cases fail, because they expect
-`VALID: YES`. The other cases pass.
+Each measured run is validated against the sequential reference outside
+the timed interval. `VALID: YES` means the warm-up and all measured runs
+passed validation; otherwise the program prints `VALID: NO` and exits
+with a nonzero status.
 
 ## Tests
 
@@ -185,8 +194,7 @@ with the code, and update the status table above.
 for STATIC, round-robin chunks for CYCLIC, and a mutex-protected chunk counter
 for DYNAMIC. Each worker accumulates local results before the final reduction.
 The functions use `cfg.threads`, `cfg.schedule`, and `cfg.chunk` and are already
-called by `main.cpp`. Thread tests still require the unfinished validation
-code to print `VALID: YES`.
+called by `main.cpp`, which times and validates each measured run.
 
 ### Later milestones
 
