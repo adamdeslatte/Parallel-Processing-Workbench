@@ -8,7 +8,7 @@ set -euo pipefail
 # that need anything else are saved as unbuilt_ cases expecting
 # STATUS: UNSUPPORTED_MODE. COMPARE needs all four models. Add MPI here once
 # it works, then run make docker-cases.
-FINISHED=(SEQUENTIAL STD_THREAD OPENMP)
+FINISHED=(SEQUENTIAL STD_THREAD OPENMP MPI)
 
 dir=tests/cases
 mkdir -p "$dir"

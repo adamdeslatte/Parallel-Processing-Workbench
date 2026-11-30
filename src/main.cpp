@@ -1,4 +1,5 @@
 #include <omp.h>
+#include <mpi.h>
 
 #include <climits>
 #include <cmath>
@@ -10,17 +11,59 @@
 #include <string>
 #include <vector>
 
+
 #include "common.h"
 
 // The modes this version runs. MPI, COMPARE, and TRACE report
 // UNSUPPORTED_MODE.
-const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP";
+const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP MPI";
 
 // What gets reported for a run.
 struct Result {
   double value;
   long long checksum;
 };
+
+
+void broadcast_string(string &str, int rank) {
+  int length = 0;
+
+  if (rank == 0) length = str.length();
+
+  MPI_Bcast(&length, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  if (rank!= 0) str.resize(length);
+  if (length > 0) MPI_Bcast(&str[0], length, MPI_CHAR, 0, MPI_COMM_WORLD);
+}
+
+void broadcast_config(Config& cfg, int rank) {
+  long long size = cfg.size;
+  int threads = cfg.threads;
+  int processes = cfg.processes;
+  long long chunk = cfg.chunk;
+  unsigned long long seed = cfg.seed;
+  int repetitions = cfg.repetitions;
+
+  broadcast_string(cfg.workload, rank);
+  broadcast_string(cfg.schedule, rank);
+  broadcast_string(cfg.mode, rank);
+  broadcast_string(cfg.model, rank);
+  MPI_Bcast(&size, 1, MPI_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&threads, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&processes, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&chunk, 1, MPI_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&seed, 1, MPI_UNSIGNED_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&repetitions, 1, MPI_INT, 0, MPI_COMM_WORLD);
+
+  if (rank != 0) {
+    cfg.size = size;
+    cfg.threads = threads;
+    cfg.processes = processes;
+    cfg.chunk = chunk;
+    cfg.seed = seed;
+    cfg.repetitions = repetitions;
+  }
+
+}
 
 // ---------------------------------------------------------------------------
 // Input parsing
@@ -72,6 +115,7 @@ string parse_config(const string& text, Config& cfg) {
   istringstream keys(required);
   string key;
   while (keys >> key) {
+
     if (!fields.count(key)) return "INVALID_INPUT";
   }
   for (const auto& field : fields) {
@@ -159,6 +203,8 @@ void setup_openmp(const Config& cfg) {
   }
 }
 
+
+
 // Runs one model once. Returns the dot product for DOT and the number of
 // points inside the circle for PI. LOOP's answer is the filled array.
 double run_model(const string& model, const Config& cfg, Data& data) {
@@ -169,16 +215,25 @@ double run_model(const string& model, const Config& cfg, Data& data) {
       fillArray_openmp(data.loop);
     } else if (model == "STD_THREAD") {
       fillArray_threads(data.loop, cfg);
+    } else if (model == "MPI") {
+      fillArray_mpi(data.loop, cfg);
     } else {
       fillArray(data.loop);
     }
     return 0;
-  } else if (cfg.workload == "DOT") {
+  }
+  if (cfg.workload == "DOT") {
     if (model == "OPENMP") return dot_product_openmp(data.a, data.b);
+    if (model == "MPI") {
+      return dot_product_mpi(data.a, data.b, cfg);
+    }
     if (model == "STD_THREAD") return dot_product_threads(data.a, data.b, cfg);
     return dot_product(data.a, data.b);
   } else {
     if (model == "OPENMP") return monte_carlo_openmp(data.x, data.y);
+    if (model == "MPI") {
+      return monte_carlo_mpi(data.x, data.y, cfg);
+    }
     if (model == "STD_THREAD") return monte_carlo_threads(data.x, data.y, cfg);
     return monte_carlo(data.x, data.y);
   }
@@ -226,13 +281,39 @@ void print_report(const Config& cfg, Result result) {
   // TODO (validation): print VALID: YES or VALID: NO here.
 }
 
-int main() {
-  Config cfg;
-  string status = parse_config(read_config(), cfg);
-  if (status != "OK") {
-    printf("STATUS: %s\n", status.c_str());
+int main(int argc, char** argv) {
+  int provided = 0;
+  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
+  int size = 1;
+  int rank = 0;
+
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+
+  MPI_Comm_size(MPI_COMM_WORLD, &size);
+
+  if (provided < MPI_THREAD_FUNNELED) {
+    if (rank == 0) printf("STATUS: INVALID INPUT\n");
+    MPI_Finalize();
     return 0;
   }
+
+  Config cfg;
+  string status;
+  if (rank == 0) {
+    status = parse_config(read_config(), cfg);
+  }
+
+  broadcast_string(status, rank);
+
+  // string status = parse_config(read_config(), cfg);
+
+  if (status != "OK") {
+    printf("STATUS: %s\n", status.c_str());
+    MPI_Finalize();
+    return 0;
+  }
+
+  broadcast_config(cfg, rank);
 
   Data data = make_data(cfg);
 
@@ -242,5 +323,6 @@ int main() {
   // TODO validation logic
 
   print_report(cfg, result);
+  MPI_Finalize();
   return 0;
 }
