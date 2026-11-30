@@ -10,32 +10,38 @@
 #include <vector>
 #include <cstdint>
 
-
+//dummy value for requesting work from rank 0
 int zero = 0;
+
+//dummy value for telling worker processes to stop
 int stopPlease[2] = {10000, 18903285};
+
 
 int formula(int x) {
     uint64_t r = x % M;
     return static_cast<int>((r * r % M + 3 * r % M + 7) % M);
 }
+//tags for processes to keep track of status
 enum tags {
     wantWork = 1,
     hereIsWork = 2,
     stop = 3
 };
+
+
 void fillArray_mpi(vector<int>& data, const Config& cfg) {
     int rank;
-    int size;
+    int commSize;
     int dataSize = data.size();
 
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    MPI_Comm_size(MPI_COMM_WORLD, &commSize);
 
     vector<int> pData(dataSize, 0);
 
     if (cfg.schedule == "STATIC") {
-        int slice = dataSize / size;
-        int remainder = dataSize % size;
+        int slice = dataSize / commSize;
+        int remainder = dataSize % commSize;
         int start = rank * slice + min(rank, remainder);
         int end = start + slice + (rank < remainder ? 1 : 0);
         for (int i = start; i < end; ++i) {
@@ -46,7 +52,7 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
     }
     if (cfg.schedule == "CYCLIC") {
         int numOfChunks = (dataSize + cfg.chunk - 1) / cfg.chunk;
-        for (int i = rank; i < numOfChunks; i += size) {
+        for (int i = rank; i < numOfChunks; i += commSize) {
             int start = i * cfg.chunk;
             int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
             for (int j = start; j < end; ++j) {
@@ -60,7 +66,7 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
         if (rank == 0) {
             int next = 0;
             int idleWorkers = 0;
-            int workerCount = size - 1;
+            int workerCount = commSize - 1;
             while (idleWorkers < workerCount) {
 
                 MPI_Status status;
@@ -106,33 +112,33 @@ double dot_product_mpi(const std::vector<double>& v1,
     const Config& cfg) {
 
     double local = 0.0;
-    int curr_rank = 0;
-    int comm_size = 1;
+    int rank = 0;
+    int commSize = 1;
 
-    int data_size = v1.size();
+    int dataSize = v1.size();
 
-    MPI_Comm_rank(MPI_COMM_WORLD, &curr_rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &comm_size);
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &commSize);
 
-    cout << curr_rank << " " << comm_size << endl;
+    cout << rank << " " << commSize << endl;
     if (cfg.schedule == "STATIC") {
-        int slice = data_size / comm_size;
-        int remainder = data_size % comm_size;
+        int slice = dataSize / commSize;
+        int remainder = dataSize % commSize;
 
-        int prev_end = curr_rank * slice + min(curr_rank, remainder);
-        int end = prev_end + slice;
-        if (curr_rank < remainder) ++end;
+        int start = rank * slice + min(rank, remainder);
+        int end = start+ slice;
+        if (rank < remainder) ++end;
 
-        for (int i = prev_end; i < end; ++i) {
+        for (int i = start; i < end; ++i) {
             local += v1.at(i) * v2.at(i);
         }
     }
 
     if (cfg.schedule == "CYCLIC") {
-        int numOfChunks = (data_size + cfg.chunk - 1) / cfg.chunk;
-        for (int i = curr_rank; i < numOfChunks; i += comm_size) {
+        int numOfChunks = (dataSize + cfg.chunk - 1) / cfg.chunk;
+        for (int i = rank; i < numOfChunks; i += commSize) {
             int start = i * cfg.chunk;
-            int end = (start + cfg.chunk) < data_size ? start + cfg.chunk : data_size;
+            int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
             for (int j = start; j < end; ++j) {
                 local += v1.at(j) * v2.at(j);
             }
@@ -141,10 +147,10 @@ double dot_product_mpi(const std::vector<double>& v1,
 
     if (cfg.schedule == "DYNAMIC") {
 
-        if (curr_rank == 0) {
+        if (rank == 0) {
             int next = 0;
             int idleWorkers = 0;
-            int workerCount = comm_size - 1;
+            int workerCount = commSize - 1;
             double partial = 0.0;
 
             while (idleWorkers < workerCount) {
@@ -156,14 +162,13 @@ double dot_product_mpi(const std::vector<double>& v1,
 
                 partial += workerPart;
                 int src = status.MPI_SOURCE;
-                if (next < data_size) {
+                if (next < dataSize) {
                     int slice[2];
                     slice[0] = next;
-                    slice[1] = next + cfg.chunk < data_size ? next + cfg.chunk : data_size;
+                    slice[1] = next + cfg.chunk < dataSize ? next + cfg.chunk : dataSize;
                     next = slice[1];
                     MPI_Send(slice, 2, MPI_INT, src, hereIsWork, MPI_COMM_WORLD);
                 } else {
-                    int stopPlease[2] = {10000, 18903285};
                     MPI_Send(stopPlease, 2, MPI_INT, src, stop, MPI_COMM_WORLD);
                     ++idleWorkers;
                 }
