@@ -1,7 +1,3 @@
-//
-// Created by Joshua Fulton on 11/27/26.
-//
-
 #include "common.h"
 #include <mpi.h>
 #include <stdio.h>
