@@ -26,13 +26,18 @@ enum tags {
 
 
 void fillArray_mpi(vector<int>& data, const Config& cfg) {
+
+    //identifies the local process
     int rank;
+    //identifies number of processes
     int commSize;
+    //identifies size of data
     int dataSize = data.size();
 
+    //retrieves local rank and size of communicator
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &commSize);
-
+    //vector to hold partial data
     vector<int> pData(dataSize, 0);
 
     if (cfg.schedule == "STATIC") {
@@ -41,8 +46,7 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
         int start = rank * slice + min(rank, remainder);
         int end = start + slice + (rank < remainder ? 1 : 0);
         for (int i = start; i < end; ++i) {
-            data[i] = formula(i);
-            pData[i] = data[i];
+            pData[i] = formula(i);
 
         }
     }
@@ -52,29 +56,33 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
             int start = i * cfg.chunk;
             int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
             for (int j = start; j < end; ++j) {
-                data[j] = formula(j);
-                pData[j] = data[j];
+                pData[j] = formula(j);
 
             }
         }
     }
     if (cfg.schedule == "DYNAMIC") {
+        //checks if it is root rank
         if (rank == 0) {
             int next = 0;
             int idleWorkers = 0;
             int workerCount = commSize - 1;
             while (idleWorkers < workerCount) {
-
                 MPI_Status status;
+                //receives messages from all other processes that want work
                 MPI_Recv(&zero, 1, MPI_INT, MPI_ANY_SOURCE,wantWork, MPI_COMM_WORLD,&status);
+                // holds the rank from which message was received
                 int src = status.MPI_SOURCE;
                 if (next < dataSize) {
+                    //holds where in data slice ranges from
                     int slice[2];
                     slice[0] = next;
                     slice[1] = next + cfg.chunk < dataSize ? next + cfg.chunk : dataSize;
                     next = slice[1];
+                    //sends process the work
                     MPI_Send(slice, 2, MPI_INT, src, hereIsWork, MPI_COMM_WORLD);
                 } else {
+                    //tells process there is no more work
                     MPI_Send(stopPlease, 2, MPI_INT, src, stop, MPI_COMM_WORLD);
                     ++idleWorkers;
                 }
@@ -82,17 +90,19 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
         } else {
             bool work = true;
             while (work) {
+                //requests work from head rank
                 MPI_Send(&zero, 1, MPI_INT, 0, wantWork, MPI_COMM_WORLD);
 
                 int slice[2];
                 MPI_Status status;
+                //receives work from head rank
                 MPI_Recv(slice, 2, MPI_INT, 0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
+                //stops working when told
                 if (status.MPI_TAG == stop) {
                     work = false;
                 } else {
                     for (int i = slice[0]; i < slice[1]; ++i) {
-                        data[i] = formula(i);
-                        pData[i] = data[i];
+                        pData[i] = formula(i);
 
                     }
                 }
@@ -100,6 +110,7 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
         }
     }
     if (dataSize > 0) {
+        //combines the data from every process
         MPI_Allreduce(pData.data(), data.data(), dataSize, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
     }
 }
@@ -116,11 +127,13 @@ double dot_product_mpi(const std::vector<double>& v1,
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &commSize);
 
-    cout << rank << " " << commSize << endl;
     if (cfg.schedule == "STATIC") {
+        //slice for each process
         int slice = dataSize / commSize;
+        //what is left over
         int remainder = dataSize % commSize;
 
+        //determines where in data to start
         int start = rank * slice + min(rank, remainder);
         int end = start+ slice;
         if (rank < remainder) ++end;
@@ -234,6 +247,7 @@ long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, cons
         if (rank == 0) {
             int next = 0;
             int idleWorkers = 0;
+            //rank 0 is not a worker
             int workerCount = commSize - 1;
 
             while (idleWorkers < workerCount) {
