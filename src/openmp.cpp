@@ -40,10 +40,10 @@ static T traceLoop(long long n, Body body) {
 void fillArray_openmp(vector<int>& data) {
     if (tracing) {
         traceLoop<int>(data.size(), [&](long long i) {
-                uint64_t r = i % M;
-                data[i] = (r * r % M + 3 * r % M + 7) % M;
-                return 0;
-                });
+            uint64_t r = i % M;
+            data[i] = (r * r % M + 3 * r % M + 7) % M;
+            return 0;
+        });
         return;
     }
 
@@ -55,33 +55,33 @@ void fillArray_openmp(vector<int>& data) {
 }
 
 double dot_product_openmp(const vector<double>& v1, const vector<double>& v2) {
-  if (v1.size() != v2.size()) {
-    throw std::runtime_error("Vectors must be equal size to take dot product.");
-  }
+    if (v1.size() != v2.size()) {
+        throw std::runtime_error("Vectors must be equal size to take dot product.");
+    }
 
-  if (tracing) return traceLoop<double>(v1.size(), [&](long long i) {return v1[i] * v2[i]; });
+    if (tracing) return traceLoop<double>(v1.size(), [&](long long i) {return v1[i] * v2[i]; });
 
-  double sum = 0;
-  const size_t n = v1.size();
+    double sum = 0;
+    const size_t n = v1.size();
 
 #pragma omp parallel for reduction(+:sum) schedule(runtime)
-  for (size_t i = 0; i < n; i++) {
-    sum += v1[i] * v2[i];
-  }
-  return sum;
+    for (size_t i = 0; i < n; i++) {
+        sum += v1[i] * v2[i];
+    }
+    return sum;
 }
 
 long long monte_carlo_openmp(const vector<double>& x, const vector<double>& y) {
-  long long inside = 0;
-  if (tracing) return traceLoop<long long>(x.size(), [&](long long i) {
-          return x[i] * x[i] + y[i] * y[i] <= 1.0 ? 1LL : 0LL;
-          });
+    long long inside = 0;
+    if (tracing) return traceLoop<long long>(x.size(), [&](long long i) {
+        return x[i] * x[i] + y[i] * y[i] <= 1.0 ? 1LL : 0LL;
+    });
 
 #pragma omp parallel for reduction(+:inside) schedule(runtime)
-  for (size_t i = 0; i < x.size(); i++) {
-    if (x[i] * x[i] + y[i] * y[i] <= 1.0) {
-      inside++;
+    for (size_t i = 0; i < x.size(); i++) {
+        if (x[i] * x[i] + y[i] * y[i] <= 1.0) {
+            inside++;
+        }
     }
-  }
-  return inside;
+    return inside;
 }

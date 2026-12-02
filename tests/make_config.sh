@@ -18,50 +18,50 @@ SEED 12345
 REPETITIONS 5'
 
 if [[ ${1:-} == --base ]]; then
-  base=$2
-  shift 2
-  if [[ $# -eq 0 ]]; then
-    exec cat "$base"
-  fi
-  text=$(cat "$base")
+    base=$2
+    shift 2
+    if [[ $# -eq 0 ]]; then
+        exec cat "$base"
+    fi
+    text=$(cat "$base")
 else
-  text=$defaults
+    text=$defaults
 fi
 
 settings=""
 for arg in "$@"; do
-  if [[ ! $arg =~ ^[A-Z_]+=[^[:space:]]+$ ]]; then
-    echo "make_config.sh: expected KEY=VALUE, got '$arg'" >&2
-    exit 1
-  fi
-  settings+="$arg"$'\n'
+    if [[ ! $arg =~ ^[A-Z_]+=[^[:space:]]+$ ]]; then
+        echo "make_config.sh: expected KEY=VALUE, got '$arg'" >&2
+        exit 1
+    fi
+    settings+="$arg"$'\n'
 done
 
 # Replaces the first line for each key and drops any repeats of it, then adds
 # keys the config didn't have, in the order given.
 awk -v settings="$settings" '
-  BEGIN {
-    count = split(settings, lines, "\n")
-    for (i = 1; i <= count; i++) {
-      if (lines[i] == "") continue
-      key = substr(lines[i], 1, index(lines[i], "=") - 1)
-      if (!(key in value)) order[++keys] = key
-      value[key] = substr(lines[i], index(lines[i], "=") + 1)
+    BEGIN {
+        count = split(settings, lines, "\n")
+        for (i = 1; i <= count; i++) {
+            if (lines[i] == "") continue
+            key = substr(lines[i], 1, index(lines[i], "=") - 1)
+            if (!(key in value)) order[++keys] = key
+            value[key] = substr(lines[i], index(lines[i], "=") + 1)
+        }
     }
-  }
-  {
-    key = $1
-    sub(/\r$/, "", key)
-    if (key in value) {
-      if (!(key in written)) print key " " value[key]
-      written[key] = 1
-      next
+    {
+        key = $1
+        sub(/\r$/, "", key)
+        if (key in value) {
+            if (!(key in written)) print key " " value[key]
+            written[key] = 1
+            next
+        }
+        print
     }
-    print
-  }
-  END {
-    for (i = 1; i <= keys; i++) {
-      if (!(order[i] in written)) print order[i] " " value[order[i]]
+    END {
+        for (i = 1; i <= keys; i++) {
+            if (!(order[i] in written)) print order[i] " " value[order[i]]
+        }
     }
-  }
 ' <<< "$text"

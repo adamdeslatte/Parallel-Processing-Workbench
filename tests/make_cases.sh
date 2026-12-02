@@ -17,39 +17,39 @@ rm -f "$dir"/valid_* "$dir"/unbuilt_* "$dir"/bad_* "$dir"/ok_*
 # Prints a config. Arguments change the defaults: KEY=VALUE sets a field,
 # -KEY removes it, and +LINE adds a raw line.
 config() {
-  local lines=("WORKLOAD DOT" "MODE MPI" "SIZE 1003" "THREADS 3" "PROCESSES 3"
-               "SCHEDULE CYCLIC" "CHUNK 7" "SEED 12345" "REPETITIONS 2")
-  local arg i key found
-  for arg in "$@"; do
-    case $arg in
-      -*)
-        for i in "${!lines[@]}"; do
-          if [[ ${lines[i]%% *} == "${arg#-}" ]]; then unset 'lines[i]'; fi
-        done
-        ;;
-      +*)
-        lines+=("${arg#+}")
-        ;;
-      *=*)
-        key=${arg%%=*} found=no
-        for i in "${!lines[@]}"; do
-          if [[ ${lines[i]%% *} == "$key" ]]; then lines[i]="$key ${arg#*=}" found=yes; fi
-        done
-        if [[ $found == no ]]; then lines+=("$key ${arg#*=}"); fi
-        ;;
-    esac
-  done
-  printf '%s\n' "${lines[@]}"
+    local lines=("WORKLOAD DOT" "MODE MPI" "SIZE 1003" "THREADS 3" "PROCESSES 3"
+                 "SCHEDULE CYCLIC" "CHUNK 7" "SEED 12345" "REPETITIONS 2")
+    local arg i key found
+    for arg in "$@"; do
+        case $arg in
+            -*)
+                for i in "${!lines[@]}"; do
+                    if [[ ${lines[i]%% *} == "${arg#-}" ]]; then unset 'lines[i]'; fi
+                done
+                ;;
+            +*)
+                lines+=("${arg#+}")
+                ;;
+            *=*)
+                key=${arg%%=*} found=no
+                for i in "${!lines[@]}"; do
+                    if [[ ${lines[i]%% *} == "$key" ]]; then lines[i]="$key ${arg#*=}" found=yes; fi
+                done
+                if [[ $found == no ]]; then lines+=("$key ${arg#*=}"); fi
+                ;;
+        esac
+    done
+    printf '%s\n' "${lines[@]}"
 }
 
 # Reads a config on stdin and saves it as case NAME, expecting each later
 # argument as an output line. NP, if set, is saved as the case's launch count.
 save() {
-  local name=$1
-  shift
-  cat > "$dir/$name.txt"
-  printf '%s\n' "$@" > "$dir/$name.expect"
-  if [[ -n ${NP:-} ]]; then echo "$NP" > "$dir/$name.np"; fi
+    local name=$1
+    shift
+    cat > "$dir/$name.txt"
+    printf '%s\n' "$@" > "$dir/$name.expect"
+    if [[ -n ${NP:-} ]]; then echo "$NP" > "$dir/$name.np"; fi
 }
 
 lower() { tr '[:upper:]' '[:lower:]' <<< "$1"; }
@@ -57,35 +57,35 @@ lower() { tr '[:upper:]' '[:lower:]' <<< "$1"; }
 # Whether a mode or model is in FINISHED. COMPARE counts as finished once all
 # four models are.
 finished() {
-  if [[ $1 == COMPARE ]]; then
-    finished SEQUENTIAL && finished STD_THREAD && finished OPENMP && finished MPI
-  else
-    [[ " ${FINISHED[*]} " == *" $1 "* ]]
-  fi
+    if [[ $1 == COMPARE ]]; then
+        finished SEQUENTIAL && finished STD_THREAD && finished OPENMP && finished MPI
+    else
+        [[ " ${FINISHED[*]} " == *" $1 "* ]]
+    fi
 }
 
 # Reads a valid config on stdin and saves it as valid_NAME, expecting a
 # successful run, if MODEL is finished. Otherwise it's saved as unbuilt_NAME,
 # expecting UNSUPPORTED_MODE.
 save_run() {
-  if finished "$2"; then
-    save "valid_$1" "STATUS: OK" "VALID: YES"
-  else
-    save "unbuilt_$1" "STATUS: UNSUPPORTED_MODE"
-  fi
+    if finished "$2"; then
+        save "valid_$1" "STATUS: OK" "VALID: YES"
+    else
+        save "unbuilt_$1" "STATUS: UNSUPPORTED_MODE"
+    fi
 }
 
 # Every workload, mode, and schedule, at a size that doesn't divide evenly.
 for workload in LOOP DOT PI; do
-  w=$(lower $workload)
-  config WORKLOAD=$workload MODE=SEQUENTIAL | save_run ${w}_sequential SEQUENTIAL
-  for schedule in STATIC CYCLIC DYNAMIC; do
-    s=$(lower $schedule)
-    for mode in STD_THREAD OPENMP MPI COMPARE; do
-      config WORKLOAD=$workload MODE=$mode SCHEDULE=$schedule |
-        save_run ${w}_$(lower $mode)_$s $mode
+    w=$(lower $workload)
+    config WORKLOAD=$workload MODE=SEQUENTIAL | save_run ${w}_sequential SEQUENTIAL
+    for schedule in STATIC CYCLIC DYNAMIC; do
+        s=$(lower $schedule)
+        for mode in STD_THREAD OPENMP MPI COMPARE; do
+            config WORKLOAD=$workload MODE=$mode SCHEDULE=$schedule |
+                save_run ${w}_$(lower $mode)_$s $mode
+        done
     done
-  done
 done
 
 # Unusual but valid layouts, using OpenMP so they run now.
@@ -110,7 +110,7 @@ config SIZE= | save bad_missing_value "$invalid"
 config | sed 's/^MODE/mode/' | save bad_lowercase_key "$invalid"
 for pair in letters:abc trailing:12abc zero:0 negative:-5 plus:+5 \
             overflow:99999999999999999999; do
-  config SIZE=${pair#*:} | save bad_size_${pair%%:*} "$invalid"
+    config SIZE=${pair#*:} | save bad_size_${pair%%:*} "$invalid"
 done
 config THREADS=0 | save bad_threads_zero "$invalid"
 config PROCESSES=0 | save bad_processes_zero "$invalid"
@@ -131,6 +131,6 @@ config | NP=0 save bad_mpi_without_launcher "$unsupported"
 config MODE=COMPARE | NP=0 save bad_compare_without_launcher "$unsupported"
 # Without MPI, the program can't tell it was started on several ranks.
 if finished MPI; then
-  config MODE=SEQUENTIAL | NP=2 save bad_sequential_on_two_ranks "$unsupported"
-  config MODE=OPENMP | NP=3 save bad_openmp_on_three_ranks "$unsupported"
+    config MODE=SEQUENTIAL | NP=2 save bad_sequential_on_two_ranks "$unsupported"
+    config MODE=OPENMP | NP=3 save bad_openmp_on_three_ranks "$unsupported"
 fi

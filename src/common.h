@@ -9,16 +9,16 @@ using namespace std;
 
 // The settings read from the input config.
 struct Config {
-  string workload;  // LOOP, DOT, or PI
-  string mode;      // SEQUENTIAL, STD_THREAD, OPENMP, MPI, COMPARE, or TRACE
-  string model;     // only given with MODE TRACE
-  long long size;
-  int threads;
-  int processes;
-  string schedule;  // STATIC, CYCLIC, or DYNAMIC
-  long long chunk;
-  unsigned long long seed;
-  int repetitions;
+    string workload;  // LOOP, DOT, or PI
+    string mode;      // SEQUENTIAL, STD_THREAD, OPENMP, MPI, COMPARE, or TRACE
+    string model;     // only given with MODE TRACE
+    long long size;
+    int threads;
+    int processes;
+    string schedule;  // STATIC, CYCLIC, or DYNAMIC
+    long long chunk;
+    unsigned long long seed;
+    int repetitions;
 
 
 };
@@ -28,17 +28,17 @@ extern bool tracing;
 // The arrays the workloads use, filled from SEED before any timing starts.
 // LOOP writes loop, DOT reads a and b, and PI reads the points x and y.
 struct Data {
-  vector<int> loop;
-  vector<double> a, b;
-  vector<double> x, y;
+    vector<int> loop;
+    vector<double> a, b;
+    vector<double> x, y;
 };
 
 struct TimeStats {
-  double avg_time;
-  double best_time;
-  double worst_ms;
-  double speedup;
-  double efficiency;
+    double avg_time;
+    double best_time;
+    double worst_ms;
+    double speedup;
+    double efficiency;
 };
 
 

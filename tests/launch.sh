@@ -17,7 +17,7 @@ prog=build/prog
 # Prints the first value given for KEY. The program itself rejects duplicate
 # keys, so the choice only decides how to launch it.
 field() {
-  awk -v key="$1" '{ sub(/\r$/, "") } $1 == key { print $2; exit }' "$config"
+    awk -v key="$1" '{ sub(/\r$/, "") } $1 == key { print $2; exit }' "$config"
 }
 
 mode=$(field MODE)

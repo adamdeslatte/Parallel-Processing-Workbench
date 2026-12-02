@@ -24,6 +24,9 @@ enum tags {
     stop = 3
 };
 
+static void traceRange(int rank, int start, int end) {
+    if (tracing && start < end) printf("TRACE: ASSIGN rank %d range [%d, %d]\n", rank, start, end - 1);
+}
 
 void fillArray_mpi(vector<int>& data, const Config& cfg) {
 
@@ -45,6 +48,7 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
         int remainder = dataSize % commSize;
         int start = rank * slice + min(rank, remainder);
         int end = start + slice + (rank < remainder ? 1 : 0);
+        traceRange(rank, start, end);
         for (int i = start; i < end; ++i) {
             pData[i] = formula(i);
 
@@ -55,6 +59,7 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
         for (int i = rank; i < numOfChunks; i += commSize) {
             int start = i * cfg.chunk;
             int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
+            traceRange(rank, start, end);
             for (int j = start; j < end; ++j) {
                 pData[j] = formula(j);
 
@@ -79,6 +84,7 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
                     slice[0] = next;
                     slice[1] = next + cfg.chunk < dataSize ? next + cfg.chunk : dataSize;
                     next = slice[1];
+                    traceRange(src, slice[0], slice[1]);
                     //sends process the work
                     MPI_Send(slice, 2, MPI_INT, src, hereIsWork, MPI_COMM_WORLD);
                 } else {
@@ -135,8 +141,9 @@ double dot_product_mpi(const std::vector<double>& v1,
 
         //determines where in data to start
         int start = rank * slice + min(rank, remainder);
-        int end = start+ slice;
+        int end = start + slice;
         if (rank < remainder) ++end;
+        traceRange(rank, start, end);
 
         for (int i = start; i < end; ++i) {
             local += v1.at(i) * v2.at(i);
@@ -148,6 +155,7 @@ double dot_product_mpi(const std::vector<double>& v1,
         for (int i = rank; i < numOfChunks; i += commSize) {
             int start = i * cfg.chunk;
             int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
+            traceRange(rank, start, end);
             for (int j = start; j < end; ++j) {
                 local += v1.at(j) * v2.at(j);
             }
@@ -176,6 +184,7 @@ double dot_product_mpi(const std::vector<double>& v1,
                     slice[0] = next;
                     slice[1] = next + cfg.chunk < dataSize ? next + cfg.chunk : dataSize;
                     next = slice[1];
+                    traceRange(src, slice[0], slice[1]);
                     MPI_Send(slice, 2, MPI_INT, src, hereIsWork, MPI_COMM_WORLD);
                 } else {
                     MPI_Send(stopPlease, 2, MPI_INT, src, stop, MPI_COMM_WORLD);
@@ -199,11 +208,13 @@ double dot_product_mpi(const std::vector<double>& v1,
                     for (int i = slice[0]; i < slice[1]; ++i) {
                         partialSend += v1.at(i) * v2.at(i);
                     }
+                    if (tracing) printf("TRACE: PARTIAL rank %d value %.12g\n", rank, partialSend);
                 }
             }
         }
     }
     double global = 0.0;
+    if (tracing && cfg.schedule != "DYNAMIC") printf("TRACE: PARTIAL rank %d value %.12g\n", rank, local);
     MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     return global;
 }
@@ -227,6 +238,7 @@ long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, cons
         int remainder = dataSize % commSize;
         int start = rank * slice + min(rank, remainder);
         int end = start + slice + (rank < remainder ? 1 : 0);
+        traceRange(rank, start, end);
         for (int i = start; i < end; ++i) {
             if (x[i] * x[i] + y[i] * y[i] <= 1.0) ++localCount;
         }
@@ -237,6 +249,7 @@ long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, cons
         for (int i = rank; i < numOfChunks; i += commSize) {
             int start = i * cfg.chunk;
             int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
+            traceRange(rank, start, end);
             for (int j = start; j < end; ++j) {
                 if (x[j] * x[j] + y[j] * y[j] <= 1.0) ++localCount;
             }
@@ -260,6 +273,7 @@ long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, cons
                     slice[0] = next;
                     slice[1] = next + cfg.chunk < dataSize ? next + cfg.chunk : dataSize;
                     next = slice[1];
+                    traceRange(src, slice[0], slice[1]);
 
                     MPI_Send(slice, 2, MPI_INT, src, hereIsWork, MPI_COMM_WORLD);
                 } else {
@@ -286,6 +300,7 @@ long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, cons
         }
     }
 
+    if (tracing) printf("TRACE: PARTIAL rank %d value %lld\n", rank, localCount);
     MPI_Allreduce(&localCount, &globalCount, 1, MPI_LONG_LONG, MPI_SUM, MPI_COMM_WORLD);
     return globalCount;
 
