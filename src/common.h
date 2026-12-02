@@ -23,6 +23,8 @@ struct Config {
 
 };
 
+extern bool tracing;
+
 // The arrays the workloads use, filled from SEED before any timing starts.
 // LOOP writes loop, DOT reads a and b, and PI reads the points x and y.
 struct Data {

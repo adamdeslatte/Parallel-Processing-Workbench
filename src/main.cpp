@@ -14,9 +14,8 @@
 
 #include "common.h"
 
-// The modes this version runs. MPI, COMPARE, and TRACE report
-// UNSUPPORTED_MODE.
-const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP MPI";
+const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP MPI TRACE";
+bool tracing = false;
 
 // What gets reported for a run.
 struct Result {
@@ -314,11 +313,19 @@ int main(int argc, char** argv) {
   }
 
   broadcast_config(cfg, rank);
+  tracing = cfg.mode == "TRACE";
+  string model = tracing ? cfg.model : cfg.mode;
+  if (tracing) setvbuf(stdout, nullptr, _IOLBF, 0);
 
   Data data = make_data(cfg);
 
   // TODO timing logic
-  Result result = summarize(cfg, data, run_model(cfg.mode, cfg, data));
+  if (tracing && model == "MPI") printf("TRACE: START rank %d of %d\n", rank, size);
+  double answer = run_model(model, cfg, data)
+  Result result = summarize(cfg, data, answer);
+
+  if (tracing && model == "MPI") printf("TRACE: COMPLETE rank %d (MPI_Allreduce done)\n", rank);
+  if (tracing && rank == 0) printf("TRACE: REDUCE final value %.12g\n", answer);
 
   // TODO validation logic
 
