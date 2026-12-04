@@ -17,6 +17,8 @@ struct Config {
   long long chunk;
   unsigned long long seed;
   int repetitions;
+
+
 };
 
 // The arrays the workloads use, filled from SEED before any timing starts.
@@ -26,6 +28,15 @@ struct Data {
   vector<double> a, b;
   vector<double> x, y;
 };
+
+struct TimeStats {
+  double avg_time;
+  double best_time;
+  double worst_ms;
+  double speedup;
+  double efficiency;
+};
+
 
 const int M = 3;
 
@@ -69,5 +80,8 @@ bool validate_result(
     const Data& data,
     double actualAnswer
 );
+
+TimeStats execution_time(const Config& cfg, Data& data, vector<double>& x, vector<double>& y);
+
 
 #endif

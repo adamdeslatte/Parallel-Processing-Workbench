@@ -15,6 +15,7 @@
 #include <stdexcept>
 
 
+
 #include "common.h"
 
 const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP MPI";
