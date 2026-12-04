@@ -68,3 +68,4 @@ Testing/
 *.zip
 
 .idea/
+tests/cases/
