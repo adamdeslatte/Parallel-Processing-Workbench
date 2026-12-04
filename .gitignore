@@ -69,3 +69,4 @@ Testing/
 
 .idea/
 tests/cases/
+.DS_Store
