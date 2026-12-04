@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <vector>
 #include <cstdint>
+#include <algorithm>
 
 //dummy value for requesting work from rank 0
 int zero = 0;
@@ -51,10 +52,13 @@ void fillArray_mpi(vector<int>& data, const Config& cfg) {
         }
     }
     if (cfg.schedule == "CYCLIC") {
-        int numOfChunks = (dataSize + cfg.chunk - 1) / cfg.chunk;
-        for (int i = rank; i < numOfChunks; i += commSize) {
-            int start = i * cfg.chunk;
-            int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
+        const long long numOfChunks =
+            dataSize / cfg.chunk + (dataSize % cfg.chunk != 0);
+
+        for (long long i = rank; i < numOfChunks; i += commSize) {
+            const int start = static_cast<int>(i * cfg.chunk);
+            const int end = start + static_cast<int>(
+                min<long long>(cfg.chunk, dataSize - start));
             for (int j = start; j < end; ++j) {
                 pData[j] = formula(j);
 
@@ -144,10 +148,13 @@ double dot_product_mpi(const std::vector<double>& v1,
     }
 
     if (cfg.schedule == "CYCLIC") {
-        int numOfChunks = (dataSize + cfg.chunk - 1) / cfg.chunk;
-        for (int i = rank; i < numOfChunks; i += commSize) {
-            int start = i * cfg.chunk;
-            int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
+        const long long numOfChunks =
+            dataSize / cfg.chunk + (dataSize % cfg.chunk != 0);
+
+        for (long long i = rank; i < numOfChunks; i += commSize) {
+            const int start = static_cast<int>(i * cfg.chunk);
+            const int end = start + static_cast<int>(
+                min<long long>(cfg.chunk, dataSize - start));
             for (int j = start; j < end; ++j) {
                 local += v1.at(j) * v2.at(j);
             }
@@ -233,10 +240,13 @@ long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, cons
 
     }
     if (cfg.schedule == "CYCLIC") {
-        int numOfChunks = (dataSize + cfg.chunk - 1) / cfg.chunk;
-        for (int i = rank; i < numOfChunks; i += commSize) {
-            int start = i * cfg.chunk;
-            int end = (start + cfg.chunk) < dataSize ? start + cfg.chunk : dataSize;
+        const long long numOfChunks =
+            dataSize / cfg.chunk + (dataSize % cfg.chunk != 0);
+
+        for (long long i = rank; i < numOfChunks; i += commSize) {
+            const int start = static_cast<int>(i * cfg.chunk);
+            const int end = start + static_cast<int>(
+                min<long long>(cfg.chunk, dataSize - start));
             for (int j = start; j < end; ++j) {
                 if (x[j] * x[j] + y[j] * y[j] <= 1.0) ++localCount;
             }
