@@ -1,4 +1,5 @@
 #include <omp.h>
+#include <mpi.h>
 
 #include <climits>
 #include <cmath>
@@ -13,17 +14,57 @@
 #include <chrono>
 #include <stdexcept>
 
+
 #include "common.h"
 
-// The modes this version runs. MPI, COMPARE, and TRACE report
-// UNSUPPORTED_MODE.
-const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP";
+const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP MPI";
 
 // What gets reported for a run.
 struct Result {
   double value;
   long long checksum;
 };
+
+
+void broadcast_string(string &str, int rank) {
+  int length = 0;
+
+  if (rank == 0) length = str.length();
+
+  MPI_Bcast(&length, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  if (rank!= 0) str.resize(length);
+  if (length > 0) MPI_Bcast(&str[0], length, MPI_CHAR, 0, MPI_COMM_WORLD);
+}
+
+void broadcast_config(Config& cfg, int rank) {
+  long long size = cfg.size;
+  int threads = cfg.threads;
+  int processes = cfg.processes;
+  long long chunk = cfg.chunk;
+  unsigned long long seed = cfg.seed;
+  int repetitions = cfg.repetitions;
+
+  broadcast_string(cfg.workload, rank);
+  broadcast_string(cfg.schedule, rank);
+  broadcast_string(cfg.mode, rank);
+  broadcast_string(cfg.model, rank);
+  MPI_Bcast(&size, 1, MPI_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&threads, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&processes, 1, MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&chunk, 1, MPI_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&seed, 1, MPI_UNSIGNED_LONG_LONG, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&repetitions, 1, MPI_INT, 0, MPI_COMM_WORLD);
+
+  if (rank != 0) {
+    cfg.size = size;
+    cfg.threads = threads;
+    cfg.processes = processes;
+    cfg.chunk = chunk;
+    cfg.seed = seed;
+    cfg.repetitions = repetitions;
+  }
+
+}
 
 // ---------------------------------------------------------------------------
 // Input parsing
@@ -75,6 +116,7 @@ string parse_config(const string& text, Config& cfg) {
   istringstream keys(required);
   string key;
   while (keys >> key) {
+
     if (!fields.count(key)) return "INVALID_INPUT";
   }
   for (const auto& field : fields) {
@@ -162,6 +204,8 @@ void setup_openmp(const Config& cfg) {
   }
 }
 
+
+
 // Runs one model once. Returns the dot product for DOT and the number of
 // points inside the circle for PI. LOOP's answer is the filled array.
 double run_model(const string& model, const Config& cfg, Data& data) {
@@ -172,16 +216,25 @@ double run_model(const string& model, const Config& cfg, Data& data) {
       fillArray_openmp(data.loop);
     } else if (model == "STD_THREAD") {
       fillArray_threads(data.loop, cfg);
+    } else if (model == "MPI") {
+      fillArray_mpi(data.loop, cfg);
     } else {
       fillArray(data.loop);
     }
     return 0;
-  } else if (cfg.workload == "DOT") {
+  }
+  if (cfg.workload == "DOT") {
     if (model == "OPENMP") return dot_product_openmp(data.a, data.b);
+    if (model == "MPI") {
+      return dot_product_mpi(data.a, data.b, cfg);
+    }
     if (model == "STD_THREAD") return dot_product_threads(data.a, data.b, cfg);
     return dot_product(data.a, data.b);
   } else {
     if (model == "OPENMP") return monte_carlo_openmp(data.x, data.y);
+    if (model == "MPI") {
+      return monte_carlo_mpi(data.x, data.y, cfg);
+    }
     if (model == "STD_THREAD") return monte_carlo_threads(data.x, data.y, cfg);
     return monte_carlo(data.x, data.y);
   }
@@ -233,101 +286,139 @@ void print_report(
     printf("VALID: %s\n", valid ? "YES" : "NO");
 }
 
-int main() {
-  Config cfg;
-  string status = parse_config(read_config(), cfg);
-  if (status != "OK") {
-    printf("STATUS: %s\n", status.c_str());
-    return 0;
-  }
+int main(int argc, char** argv) {
+    int provided = 0;
+    MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
 
-  try {
-        // Input generation is outside all measured intervals
+    int rank = 0;
+    int processCount = 1;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &processCount);
+
+    try {
+        // Every rank must agree if this execution is supported
+        int minimumSupport = 0;
+        MPI_Allreduce(&provided, &minimumSupport, 1, MPI_INT,
+                      MPI_MIN, MPI_COMM_WORLD);
+
+        Config cfg{};
+        string status;
+        if (rank == 0) {
+            status = parse_config(read_config(), cfg);
+            if (status == "OK" && minimumSupport < MPI_THREAD_FUNNELED) {
+                status = "UNSUPPORTED_MODE";
+            }
+            if (status == "OK") {
+                if (cfg.mode == "MPI") {
+                    if (cfg.processes != processCount ||
+                        (cfg.schedule == "DYNAMIC" && processCount < 2)) {
+                        status = "INVALID_INPUT";
+                    }
+                } else if (processCount != 1) {
+                    status = "UNSUPPORTED_MODE";
+                }
+            }
+        }
+
+        broadcast_string(status, rank);
+        if (status != "OK") {
+            if (rank == 0) printf("STATUS: %s\n", status.c_str());
+            MPI_Finalize();
+            return 0;
+        }
+        broadcast_config(cfg, rank);
+
+        // Each rank generates the same inputs outside the timed intervals
         Data data = make_data(cfg);
-
-        // Obtain the sequential reference using these exact inputs
-        const double expectedAnswer =
-            run_model("SEQUENTIAL", cfg, data);
-
+        double expectedAnswer = 0.0;
         vector<int> expectedLoop;
 
+        // Only rank 0 computes the sequential reference and validates results
+        if (rank == 0) {
+            expectedAnswer = run_model("SEQUENTIAL", cfg, data);
+            if (cfg.workload == "LOOP") expectedLoop = data.loop;
+        }
         if (cfg.workload == "LOOP") {
-            expectedLoop = data.loop;
             fill(data.loop.begin(), data.loop.end(), -1);
         }
 
-        // One unmeasured warmup for the selected model
+        // All MPI ranks participate in the unmeasured warmup
         const double warmupAnswer = run_model(cfg.mode, cfg, data);
-
-        bool valid = validate_result(
-            cfg, expectedLoop, expectedAnswer, data, warmupAnswer
-        );
+        bool valid = true;
+        if (rank == 0) {
+            valid = validate_result(
+                cfg, expectedLoop, expectedAnswer, data, warmupAnswer
+            );
+        }
 
         int workers = 1;
-
         if (cfg.mode == "STD_THREAD") {
             workers = cfg.threads;
         } else if (cfg.mode == "OPENMP") {
             workers = openmp_workers;
+        } else if (cfg.mode == "MPI") {
+            workers = processCount;
+            if (cfg.schedule == "DYNAMIC") --workers;
         }
 
         vector<double> times;
-        times.reserve(cfg.repetitions);
-
+        if (rank == 0) times.reserve(cfg.repetitions);
         Result result = {0, 0};
 
         for (int trial = 0; trial < cfg.repetitions; ++trial) {
-            // Prevent a previous correct LOOP run from hiding missing writes
-            // Resetting the output buffer is outside the measured interval
+            // Reset outside timing so earlier runs cannot hide missing writes.
             if (cfg.workload == "LOOP") {
                 fill(data.loop.begin(), data.loop.end(), -1);
             }
+            if (cfg.mode == "MPI") MPI_Barrier(MPI_COMM_WORLD);
 
             const auto start = chrono::steady_clock::now();
-
             const double answer = run_model(cfg.mode, cfg, data);
 
-            // Include result/checksum computation in the measured interval.
-            result = summarize(cfg, data, answer);
-
+            // Include the final result/checksum calculation on rank 0.
+            if (rank == 0) result = summarize(cfg, data, answer);
             const auto stop = chrono::steady_clock::now();
-
             const double elapsedMs =
                 chrono::duration<double, milli>(stop - start).count();
 
-            times.push_back(elapsedMs);
+            double trialMs = elapsedMs;
+            if (cfg.mode == "MPI") {
+                // Workload communication is timed. Collecting timing statistics
+                // is outside the interval. Report the slowest rank each trial.
+                MPI_Reduce(&elapsedMs, &trialMs, 1, MPI_DOUBLE,
+                           MPI_MAX, 0, MPI_COMM_WORLD);
+            }
 
-            // Validation is outside the measured interval
-            const bool trialValid = validate_result(
-                cfg, expectedLoop, expectedAnswer, data, answer
-            );
-
-            valid = valid && trialValid;
-
-            if (cfg.mode == "OPENMP" &&
-                openmp_workers != workers) {
-                throw runtime_error(
-                    "OpenMP team size changed between trials."
+            if (rank == 0) {
+                times.push_back(trialMs);
+                const bool trialValid = validate_result(
+                    cfg, expectedLoop, expectedAnswer, data, answer
                 );
+                valid = valid && trialValid;
+            }
+
+            if (cfg.mode == "OPENMP" && openmp_workers != workers) {
+                throw runtime_error("OpenMP team size changed between trials.");
             }
         }
 
-        const TimingStats timing = summarize_times(times);
-        print_report(cfg, result, timing, workers, valid);
-
-        // Retain each measurement for the empirical study
-        // All printing occurs after the timing trials
-        for (size_t trial = 0; trial < times.size(); ++trial) {
-            printf(
-                "TRIAL_TIME_MS: %zu %.9f\n",
-                trial + 1,
-                times[trial]
-            );
+        if (rank == 0) {
+            const TimingStats timing = summarize_times(times);
+            print_report(cfg, result, timing, workers, valid);
+            for (size_t trial = 0; trial < times.size(); ++trial) {
+                printf("TRIAL_TIME_MS: %zu %.9f\n", trial + 1, times[trial]);
+            }
         }
 
-        return valid ? 0 : 1;
+        // All ranks finish with the same validation status.
+        int exitCode = valid ? 0 : 1;
+        MPI_Bcast(&exitCode, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        MPI_Finalize();
+        return exitCode;
     } catch (const exception& error) {
-        cerr << "Execution failed: " << error.what() << "\n";
+        cerr << "Rank " << rank << " failed: " << error.what() << "\n";
+        // A peer may already be waiting
+        MPI_Abort(MPI_COMM_WORLD, 1);
         return 1;
     }
 }

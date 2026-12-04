@@ -3,7 +3,6 @@
 
 #include <string>
 #include <vector>
-
 using namespace std;
 
 // The settings read from the input config.
@@ -40,13 +39,18 @@ void fillArray_openmp(vector<int>& data);
 double dot_product_openmp(const vector<double>& v1, const vector<double>& v2);
 long long monte_carlo_openmp(const vector<double>& x, const vector<double>& y);
 
+// mpi.cpp
+void fillArray_mpi(vector<int>& data, const Config& cfg);
+double dot_product_mpi(const vector<double>& v1, const vector<double>& v2, const Config& cfg);
+long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, const Config& cfg);
+
 // threads.cpp. Each splits the work among cfg.threads threads using
 // cfg.schedule and cfg.chunk.
 void fillArray_threads(vector<int>& data, const Config& cfg);
 double dot_product_threads(const vector<double>& v1, const vector<double>& v2, const Config& cfg);
 long long monte_carlo_threads(const vector<double>& x, const vector<double>& y, const Config& cfg);
 
-// timing.cpp. Actual team size recorded inside the OpenMP workload
+// Actual team size recorded inside the OpenMP workload.
 extern int openmp_workers;
 
 struct TimingStats {

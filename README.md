@@ -9,11 +9,11 @@ compares their running times. A config on stdin picks the workload and mode.
 | `SEQUENTIAL` | Finished                                                     |
 | `OPENMP`     | Finished                                                     |
 | `STD_THREAD` | Implemented with STATIC, CYCLIC, and DYNAMIC scheduling |
-| `MPI`        | Not in this milestone                                        |
-| `COMPARE`    | Not in this milestone. Needs all four models                 |
-| `TRACE`      | Not in this milestone                                        |
+| `MPI`        | Implemented with STATIC, CYCLIC, and DYNAMIC scheduling |
+| `COMPARE`    | Not implemented yet                                          |
+| `TRACE`      | Not implemented yet                                          |
 
-Modes that aren't in this milestone report `STATUS: UNSUPPORTED_MODE`.
+`COMPARE` and `TRACE` currently report `STATUS: UNSUPPORTED_MODE`.
 
 The program performs one unmeasured warm-up followed by REPETITIONS
 measured runs. It reports RESULT, CHECKSUM, average/best/worst elapsed
@@ -22,6 +22,14 @@ Input generation, validation, and printing are excluded from timing.
 Timing uses `std::chrono::steady_clock` and includes workload execution,
 thread synchronization, and result/checksum calculation. OpenMP reports
 the actual team size in `WORKERS`.
+
+For MPI, all ranks participate in every trial and synchronize immediately
+before timing. Each reported trial is the maximum elapsed time across ranks;
+workload communication and rank 0's result/checksum calculation are included.
+MPI initialization, finalization, and timing-statistic collection are excluded.
+Only rank 0 computes the sequential reference, validates, and prints reports.
+MPI reports p workers for STATIC/CYCLIC and p - 1 for DYNAMIC, which requires
+at least two ranks. PROCESSES must match the launched MPI communicator size.
 
 ## Setup
 
@@ -69,10 +77,10 @@ press Ctrl-D on a new line. It also reads a piped file, as in
 `make docker-input < my_config.txt`.
 
 The configs that ran are saved as `build/run.txt` and `build/input.txt`.
-The program runs as one process. Once it uses MPI, `MPI` and `COMPARE` will
-start under `mpirun --bind-to none` with `PROCESSES` ranks. `tests/launch.sh` switches to that by itself when the
-program links the MPI library. `NP=n` then launches `n` ranks for any mode
-instead, and `NP=0` runs without `mpirun`.
+MPI runs start under `mpirun --bind-to none` with `PROCESSES` ranks.
+SEQUENTIAL, STD_THREAD, and OPENMP require one process. `tests/launch.sh`
+selects the launch command from the mode. `NP=n` overrides the launch rank
+count, and `NP=0` runs without `mpirun`.
 
 Other targets:
 
@@ -104,6 +112,7 @@ Ctrl-D.
 | `src/common.h`       | `Config` and `Data`, plus the declarations of every model's functions    |
 | `src/main.cpp`       | Reads and checks the config, makes the data, runs the model, and prints the report |
 | `src/sequential.cpp` | `fillArray`, `dot_product`, and `monte_carlo`, the source of truth       |
+| `src/mpi.cpp`       | MPI work assignment and collective reductions for all three workloads |
 | `src/openmp.cpp`     | The same three functions with OpenMP, using `schedule(runtime)`          |
 | `src/threads.cpp`    | The three workloads using `std::thread`                         |
 | `src/thread_scheduler.h` | Thread scheduling, joining, and partial-result reduction |
@@ -170,9 +179,8 @@ as `build/NAME.out`.
 | `ok_`      | Unusual but valid configs: reordered fields, Windows line endings, blank lines, and so on |
 | `bad_`     | Invalid configs report the right status                                               |
 
-The `bad_` cases expect `UNSUPPORTED_MODE` for an unknown `MODE`, and
-`INVALID_INPUT` for everything else. Cases about the rank count and `mpirun`
-are added once `FINISHED` includes `MPI`.
+The `bad_` cases check invalid input, mismatched MPI process counts,
+single-rank dynamic MPI, and unsupported execution modes or launches.
 
 GitHub Actions runs `make docker-test` on every push and pull request.
 
@@ -198,10 +206,5 @@ called by `main.cpp`, which times and validates each measured run.
 
 ### Later milestones
 
-MPI and COMPARE need `main.cpp` to start MPI with `MPI_Init_thread` and end
-with `MPI_Finalize`, broadcast the config from rank 0, check the rank count,
-time MPI runs from a barrier to the slowest rank, and print only on rank 0.
-The spec also requires at least 2 ranks for COMPARE and for MPI with
-`DYNAMIC`. COMPARE also needs the other ranks to wait while rank 0 times the
-single-process models. Compile with `mpic++`, which the Makefile already
-does.
+COMPARE still needs a runner that coordinates all four models. TRACE still
+needs actual work-assignment logging for std::thread, OpenMP, and MPI.
