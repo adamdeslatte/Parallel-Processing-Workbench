@@ -12,6 +12,7 @@
 #   make docker-cases       regenerate tests/cases
 #   make docker-shell       open a shell in the container
 #   make docker-clean       remove build/
+#   make docker-race        run the race condition demo in demo/race.cpp
 #
 # docker-run builds a config from defaults (DOT, SEQUENTIAL, SIZE 1000000),
 # and any config field set on the command line replaces its default.
@@ -28,6 +29,10 @@
 # test a mismatched or missing launcher:
 #
 #   make docker-run MODE=MPI PROCESSES=4 NP=2
+#
+# docker-race takes SIZE, THREADS, and SEED (defaults 100000, 4, 42):
+#
+#   make docker-race THREADS=8 SIZE=1000000
 #
 # Each test case is tests/cases/NAME.txt, a config, and NAME.expect, lines
 # that must all appear in the output. An optional NAME.np holds an NP value.
@@ -63,7 +68,7 @@ docker-input: docker-image
 docker-%: docker-image
 	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
 
-HOST_BLOCKED := all run input test cases clean
+HOST_BLOCKED := all run input test cases clean race
 
 .PHONY: $(HOST_BLOCKED)
 
@@ -90,12 +95,15 @@ SRCS  := $(wildcard src/*.cpp)
 HDRS  := $(wildcard src/*.h)
 CASES := $(wildcard tests/cases/*.txt)
 
+RACE      := $(BUILD)/race
+RACE_SRCS := demo/race.cpp src/sequential.cpp
+
 # Config fields that can be set on the command line. Only command-line values
 # count, so environment variables with the same names are ignored.
 FIELDS   := WORKLOAD MODE MODEL SIZE THREADS PROCESSES SCHEDULE CHUNK SEED REPETITIONS
 SETTINGS := $(foreach f,$(FIELDS),$(if $(filter command line,$(origin $(f))),$(f)=$($(f))))
 
-.PHONY: all run input test cases clean
+.PHONY: all run input test cases clean race
 
 all: $(PROG)
 
@@ -119,6 +127,18 @@ input: $(PROG)
 	@if [ -t 0 ]; then echo "Type a config, then press Ctrl-D on a new line:" >&2; fi
 	@cat > $(BUILD)/input.txt
 	@tests/launch.sh $(BUILD)/input.txt
+
+# The race demo is its own program with its own main, so it is kept out of
+# src/ and built separately from $(PROG). It reuses monte_carlo from
+# sequential.cpp as the correct answer.
+$(RACE): $(RACE_SRCS) $(HDRS) | $(BUILD)
+	$(MPICXX) $(CXXFLAGS) $(MPIFLAGS) -fopenmp -pthread $(RACE_SRCS) -o $@
+
+# Only command-line values count, as with the config fields above.
+race_arg = $(if $(filter command line,$(origin $(1))),$($(1)),$(2))
+
+race: $(RACE)
+	@$(RACE) $(call race_arg,SIZE,100000) $(call race_arg,THREADS,4) $(call race_arg,SEED,42)
 
 # Runs every case, even after a failure, so one failure doesn't hide others.
 test: $(PROG)

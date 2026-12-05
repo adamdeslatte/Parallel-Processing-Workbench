@@ -87,6 +87,7 @@ Other targets:
 
 ```sh
 make                 # build build/prog without running it
+make docker-race     # run the race condition demo, see below
 make docker-shell    # open a shell in the container
 make docker-clean    # remove build/
 ```
@@ -106,6 +107,40 @@ g++ -std=c++17 -O2 -Wall -Wextra -fopenmp -pthread src/*.cpp -o prog
 With no file, `./prog` waits for a config typed on the keyboard, ended with
 Ctrl-D.
 
+## Race condition demo
+
+`demo/race.cpp` is a separate program that shows a controlled race condition
+on the PI workload. It counts points inside the circle with `std::thread`
+workers that share one counter, once with the race and once without it.
+
+```sh
+make docker-race                          # SIZE 100000, THREADS 4, SEED 42
+make docker-race THREADS=8 SIZE=1000000   # THREADS must be at least 2
+```
+
+```text
+RACE DEMO WORKLOAD: PI   SIZE: 100000  THREADS: 4  SEED: 42
+SEQUENTIAL           INSIDE: 78618
+PREDICTED RACY       INSIDE: 24953
+STD_THREAD RACY      INSIDE: 24953  LOST: 53665
+STD_THREAD FIXED     INSIDE: 78618  LOST: 0
+```
+
+The threads move in lockstep rounds, each checking one point per round. A
+barrier sits between reading the shared count and writing it back, so every
+thread reads before any thread writes. In the racy version, each thread that
+hit stores the value it read plus one, so hits in the same round overwrite
+each other and only one counts. Because the barrier forces that interleaving,
+the wrong answer is the same every run, and the program predicts it ahead of
+time (`PREDICTED RACY`, one per round with any hit). The fixed version keeps
+the same barriers but increments with `fetch_add`, which reads and writes in
+one step, so no hit is lost and it matches `SEQUENTIAL`.
+
+The points are made the same way as in `main.cpp`, so `SEQUENTIAL` equals the
+`CHECKSUM` from `make docker-run WORKLOAD=PI` with the same `SIZE` and `SEED`.
+Every round waits on two barriers, so the demo is much slower than the main
+program. It isn't part of `make docker-test`.
+
 ## Source files
 
 | File                 | Purpose                                                                  |
@@ -119,6 +154,7 @@ Ctrl-D.
 | `src/thread_scheduler.h` | Thread scheduling, joining, and partial-result reduction |
 | `src/timing.cpp`     | Calculates average, best, and worst elapsed times |
 | `src/validation.cpp` | Compares workload results against the sequential reference |
+| `demo/race.cpp`      | Standalone race condition demo, built by `make docker-race` |
 
 `main.cpp` checks the whole config before checking whether its mode is
 supported, so a bad config reports `INVALID_INPUT` whatever its mode.
