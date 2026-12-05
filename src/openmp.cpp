@@ -4,6 +4,7 @@
 #include <omp.h>
 
 #include "common.h"
+#include <omp.h>
 
 // schedule(runtime) uses the thread count and schedule main set from the
 // config.
@@ -36,6 +37,8 @@ static T traceLoop(long long n, Body body) {
     for (int t = 0; t < omp_get_max_threads(); t++) printf("TRACE: JOIN thread %d\n", t);
     return total;
 }
+
+int openmp_workers = 1;
 
 void fillArray_openmp(vector<int>& data) {
     if (tracing) {

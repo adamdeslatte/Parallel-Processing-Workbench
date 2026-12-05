@@ -10,7 +10,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
-
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
 
 #include "common.h"
 
@@ -23,6 +25,9 @@ struct Result {
     long long checksum;
 };
 
+void broadcast_string(string &str, int rank)
+{
+    int length = 0;
 
 void broadcast_string(string &str, int rank) {
     int length = 0;
@@ -61,7 +66,6 @@ void broadcast_config(Config& cfg, int rank) {
         cfg.seed = seed;
         cfg.repetitions = repetitions;
     }
-
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +206,19 @@ void setup_openmp(const Config& cfg) {
     }
 }
 
+    // A chunk larger than the input still represents one chunk.
+    // parse_config checked that this effective size fits in int.
+    const int chunk = static_cast<int>(min(cfg.chunk, cfg.size));
 
+    if (cfg.schedule == "CYCLIC")
+    {
+        omp_set_schedule(omp_sched_static, chunk);
+    }
+    else
+    {
+        omp_set_schedule(omp_sched_dynamic, chunk);
+    }
+}
 
 // Runs one model once. Returns the dot product for DOT and the number of
 // points inside the circle for PI. LOOP's answer is the filled array.

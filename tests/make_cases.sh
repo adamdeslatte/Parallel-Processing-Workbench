@@ -54,8 +54,7 @@ save() {
 
 lower() { tr '[:upper:]' '[:lower:]' <<< "$1"; }
 
-# Whether a mode or model is in FINISHED. COMPARE counts as finished once all
-# four models are.
+# Whether a mode or model is explicitly listed in FINISHED.
 finished() {
     if [[ $1 == COMPARE ]]; then
         finished SEQUENTIAL && finished STD_THREAD && finished OPENMP && finished MPI
@@ -126,8 +125,8 @@ config MODE=GPU | save bad_mode "STATUS: UNSUPPORTED_MODE"
 
 # Valid configs started the wrong way.
 unsupported="STATUS: UNSUPPORTED_MODE"
-config PROCESSES=4 | NP=2 save bad_process_mismatch "$unsupported"
-config | NP=0 save bad_mpi_without_launcher "$unsupported"
+config PROCESSES=4 | NP=2 save bad_process_mismatch "$invalid"
+config | NP=0 save bad_mpi_without_launcher "$invalid"
 config MODE=COMPARE | NP=0 save bad_compare_without_launcher "$unsupported"
 # Without MPI, the program can't tell it was started on several ranks.
 if finished MPI; then

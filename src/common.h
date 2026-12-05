@@ -3,8 +3,6 @@
 
 #include <string>
 #include <vector>
-#include <ctime>
-#include <mpi.h>
 using namespace std;
 
 // The settings read from the input config.
@@ -54,7 +52,7 @@ void fillArray_openmp(vector<int>& data);
 double dot_product_openmp(const vector<double>& v1, const vector<double>& v2);
 long long monte_carlo_openmp(const vector<double>& x, const vector<double>& y);
 
-
+// mpi.cpp
 void fillArray_mpi(vector<int>& data, const Config& cfg);
 double dot_product_mpi(const vector<double>& v1, const vector<double>& v2, const Config& cfg);
 long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, const Config& cfg);
@@ -65,7 +63,26 @@ void fillArray_threads(vector<int>& data, const Config& cfg);
 double dot_product_threads(const vector<double>& v1, const vector<double>& v2, const Config& cfg);
 long long monte_carlo_threads(const vector<double>& x, const vector<double>& y, const Config& cfg);
 
-// timing.cpp and validation.cpp: TODO, declare their functions here.
+// Actual team size recorded inside the OpenMP workload.
+extern int openmp_workers;
+
+struct TimingStats {
+    double average;
+    double best;
+    double worst;
+};
+
+TimingStats summarize_times(const vector<double>& times);
+
+// validation.cpp
+bool validate_result(
+    const Config& cfg,
+    const vector<int>& expectedLoop,
+    double expectedAnswer,
+    const Data& data,
+    double actualAnswer
+);
+
 TimeStats execution_time(const Config& cfg, Data& data, vector<double>& x, vector<double>& y);
 
 

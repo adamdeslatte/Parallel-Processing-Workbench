@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <vector>
 #include <cstdint>
+#include <algorithm>
 
 //dummy value for requesting work from rank 0
 int zero = 0;
