@@ -7,6 +7,7 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include <cstdio>
 
 //************************************************************
 // description: Distributes ranges among threads and adds their results.
@@ -34,6 +35,7 @@ static Result runThreads(long long count, const Config& cfg, Function work) {
     // id passed by value
     // All workers are joined before those referenced variables go away
     auto worker = [&](int id) {
+        if (tracing) printf("TRACE: START thread %d\n", id);
         Result local{};
 
         // STATIC: one contiguous block per worker.
@@ -47,6 +49,7 @@ static Result runThreads(long long count, const Config& cfg, Function work) {
             const long long end =
                 begin + blockSize + (id < remainder ? 1 : 0);
 
+            if (tracing) printf("TRACE: ASSIGN thread %d range [%lld, %lld]\n", id, begin, end - 1);
             local += work(begin, end);
         } else if (cfg.schedule == "CYCLIC") {
             // CYCLIC: deal fixed-size chunks to workers in turn.
@@ -60,6 +63,7 @@ static Result runThreads(long long count, const Config& cfg, Function work) {
                 const long long end =
                     begin + min(cfg.chunk, count - begin);
 
+                if (tracing) printf("TRACE: ASSIGN thread %d range [%lld, %lld]\n", id, begin, end - 1);
                 local += work(begin, end);
 
                 if (chunkCount - chunkId <= cfg.threads) {
@@ -86,28 +90,32 @@ static Result runThreads(long long count, const Config& cfg, Function work) {
                     next = end;
                 }
 
+                if (tracing) printf("TRACE: ASSIGN thread %d range [%lld, %lld]\n", id, begin, end - 1);
                 local += work(begin, end);
             }
         }
 
         // Publish once; the main thread reads this only after joining.
+        if (tracing) printf("TRACE: PARTIAL thread %d value %.12g\n", id, (double)local);
         partials[id] = local;
     };
 
     try {
         for (int id = 0; id < cfg.threads; ++id) {
+            if (tracing) printf("TRACE: CREATE thread %d\n", id);
             threads.emplace_back(worker, id);
         }
     } catch (...) {
         // Join workers already created if starting another worker fails.
-        for (thread& workerThread : threads) {
+        for (thread& workerThread: threads) {
             workerThread.join();
         }
         throw;
     }
 
-    for (thread& workerThread : threads) {
-        workerThread.join();
+    for (size_t i = 0; i < threads.size(); i++) {
+        threads[i].join();
+        if (tracing) printf("TRACE: JOIN thread %d\n", (int)i);
     }
 
     Result total{};
