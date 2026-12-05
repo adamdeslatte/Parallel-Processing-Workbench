@@ -8,7 +8,7 @@ set -euo pipefail
 # that need anything else are saved as unbuilt_ cases expecting
 # STATUS: UNSUPPORTED_MODE. COMPARE needs all four models. Add MPI here once
 # it works, then run make docker-cases.
-FINISHED=(SEQUENTIAL STD_THREAD OPENMP MPI)
+FINISHED=(SEQUENTIAL STD_THREAD OPENMP MPI TRACE)
 
 dir=tests/cases
 mkdir -p "$dir"
@@ -56,11 +56,7 @@ lower() { tr '[:upper:]' '[:lower:]' <<< "$1"; }
 
 # Whether a mode or model is explicitly listed in FINISHED.
 finished() {
-    if [[ $1 == COMPARE ]]; then
-        finished SEQUENTIAL && finished STD_THREAD && finished OPENMP && finished MPI
-    else
-        [[ " ${FINISHED[*]} " == *" $1 "* ]]
-    fi
+    [[ " ${FINISHED[*]} " == *" $1 "* ]]
 }
 
 # Reads a valid config on stdin and saves it as valid_NAME, expecting a
@@ -94,7 +90,9 @@ config MODE=OPENMP | sed 's/$/\r/' | save ok_crlf "STATUS: OK" "VALID: YES"
 config MODE=OPENMP SIZE=1 THREADS=8 | save ok_more_workers_than_work "STATUS: OK" "VALID: YES"
 config MODE=OPENMP SEED=18446744073709551615 | save ok_max_seed "STATUS: OK" "VALID: YES"
 config MODE=COMPARE PROCESSES=2 THREADS=1 | save_run compare_two_ranks COMPARE
-config MODE=TRACE MODEL=OPENMP | save unbuilt_trace "STATUS: UNSUPPORTED_MODE"
+for model in STD_THREAD OPENMP MPI; do
+    config MODE=TRACE MODEL=$model | save_run trace_$(lower $model) TRACE
+done
 
 # Bad configs, run on 3 ranks, so every rank must take the error path. These
 # statuses don't depend on which models are finished, because the program
@@ -108,7 +106,7 @@ config "SIZE=10 20" | save bad_extra_token "$invalid"
 config SIZE= | save bad_missing_value "$invalid"
 config | sed 's/^MODE/mode/' | save bad_lowercase_key "$invalid"
 for pair in letters:abc trailing:12abc zero:0 negative:-5 plus:+5 \
-            overflow:99999999999999999999; do
+                        overflow:99999999999999999999; do
     config SIZE=${pair#*:} | save bad_size_${pair%%:*} "$invalid"
 done
 config THREADS=0 | save bad_threads_zero "$invalid"

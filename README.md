@@ -11,9 +11,10 @@ compares their running times. A config on stdin picks the workload and mode.
 | `STD_THREAD` | Implemented with STATIC, CYCLIC, and DYNAMIC scheduling |
 | `MPI`        | Implemented with STATIC, CYCLIC, and DYNAMIC scheduling |
 | `COMPARE`    | Not implemented yet                                          |
-| `TRACE`      | Not implemented yet                                          |
+| `TRACE`      | Implemented for `STD_THREAD`, `OPENMP`, and `MPI` models     |
 
-`COMPARE` and `TRACE` currently report `STATUS: UNSUPPORTED_MODE`.
+`COMPARE` currently reports `STATUS: UNSUPPORTED_MODE`. `TRACE` logs the
+warm-up run of `MODEL`; the timed trials run without logging.
 
 The program performs one unmeasured warm-up followed by REPETITIONS
 measured runs. It reports RESULT, CHECKSUM, average/best/worst elapsed
@@ -206,5 +207,4 @@ called by `main.cpp`, which times and validates each measured run.
 
 ### Later milestones
 
-COMPARE still needs a runner that coordinates all four models. TRACE still
-needs actual work-assignment logging for std::thread, OpenMP, and MPI.
+COMPARE still needs a runner that coordinates all four models.

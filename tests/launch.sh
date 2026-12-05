@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs build/prog with CONFIG on stdin. Modes that need MPI (MPI and COMPARE)
-# start under mpirun with PROCESSES ranks. Every other mode runs as a single
+# Runs build/prog with CONFIG on stdin. Modes that need MPI (MPI, COMPARE, and
+# TRACE with MODEL MPI) start under mpirun with PROCESSES ranks. Every other mode runs as a single
 # process.
 #
 # NP overrides the rank count, so tests can launch with a count that doesn't
@@ -24,7 +24,8 @@ mode=$(field MODE)
 
 if [[ -n ${NP:-} ]]; then
     np=$NP
-elif [[ $mode == MPI || $mode == COMPARE ]]; then
+elif [[ $mode == MPI || $mode == COMPARE ||
+        ($mode == TRACE && $(field MODEL) == MPI) ]]; then
     np=$(field PROCESSES)
 else
     np=0
