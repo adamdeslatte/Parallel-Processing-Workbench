@@ -1,3 +1,5 @@
+//authors: josh fulton, adam deslatte, mason baxter, carter lewis
+
 #ifndef THREAD_SCHEDULER_H
 #define THREAD_SCHEDULER_H
 

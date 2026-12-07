@@ -1,3 +1,4 @@
+//authors: josh fulton, adam deslatte, mason baxter, carter lewis
 #include "common.h"
 #include <mpi.h>
 #include <stdio.h>

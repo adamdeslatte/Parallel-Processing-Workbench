@@ -1,3 +1,5 @@
+//authors: josh fulton, adam deslatte, mason baxter, carter lewis
+
 #include <cerrno>
 #include <climits>
 #include <condition_variable>

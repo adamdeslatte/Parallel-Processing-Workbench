@@ -1,3 +1,5 @@
+//authors: josh fulton, adam deslatte, mason baxter, carter lewis
+
 #include <omp.h>
 #include <mpi.h>
 

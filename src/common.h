@@ -1,3 +1,5 @@
+//authors: josh fulton, adam deslatte, mason baxter, carter lewis
+
 #ifndef COMMON_H
 #define COMMON_H
 

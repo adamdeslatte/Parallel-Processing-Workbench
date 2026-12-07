@@ -1,3 +1,5 @@
+//authors: josh fulton, adam deslatte, mason baxter, carter lewis
+
 #include "common.h"
 #include "thread_scheduler.h"
 

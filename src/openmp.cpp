@@ -1,3 +1,5 @@
+//authors: josh fulton, adam deslatte, mason baxter, carter lewis
+
 #include <cstdint>
 #include <stdexcept>
 #include <cstdio>
