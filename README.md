@@ -88,6 +88,7 @@ Other targets:
 ```sh
 make                 # build build/prog without running it
 make docker-all-models  # run every workload in every model, see below
+make docker-trace    # show TRACE mode for each model on a small input, see below
 make docker-race     # run the race condition demo, see below
 make docker-shell    # open a shell in the container
 make docker-clean    # remove build/
@@ -125,6 +126,39 @@ A run that fails shows its status, such as `NO` or `INVALID_INPUT`, in the
 the end. Each run's config and output are saved as
 `build/all_models_WORKLOAD_MODE.txt` and `.out`. The loop is in
 `tests/all_models.sh`.
+
+### Trace demo
+
+`make docker-trace` runs `TRACE` mode for `STD_THREAD`, `OPENMP`, and `MPI`
+on an input small enough to read: DOT with `SIZE 20`, 3 threads or ranks,
+`CYCLIC` chunks of 4, and 1 repetition. The log shows each worker starting,
+the ranges it's assigned, its partial result, and the final reduction:
+
+```text
+== TRACE / STD_THREAD ==
+TRACE: CREATE thread 0
+...
+TRACE: START thread 0
+TRACE: ASSIGN thread 0 range [0, 3]
+TRACE: ASSIGN thread 0 range [12, 15]
+TRACE: PARTIAL thread 0 value 0.190970984184
+...
+TRACE: REDUCE final value 2.01403355575
+STATUS: OK
+```
+
+`MODEL` traces just one model, and other fields replace the small defaults.
+`CONFIG` works as in `make docker-run`, though the small defaults are then
+skipped:
+
+```sh
+make docker-trace MODEL=MPI
+make docker-trace SCHEDULE=DYNAMIC CHUNK=2 WORKLOAD=PI
+```
+
+Each run's config and output are saved as `build/trace_MODEL.txt` and `.out`.
+The loop is in `tests/trace_demo.sh`. Lines from different threads or ranks
+can interleave in any order, since they print concurrently.
 
 ### Without make
 

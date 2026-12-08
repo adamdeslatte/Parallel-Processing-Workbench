@@ -14,6 +14,7 @@
 #   make docker-clean       remove build/
 #   make docker-race        run the race condition demo in demo/race.cpp
 #   make docker-all-models  run every workload in every model, then summarize
+#   make docker-trace       show TRACE mode for each model on a small input
 #
 # docker-run builds a config from defaults (DOT, SEQUENTIAL, SIZE 1000000),
 # and any config field set on the command line replaces its default.
@@ -36,6 +37,12 @@
 # that it sets WORKLOAD and MODE itself:
 #
 #   make docker-all-models SIZE=10000000 SCHEDULE=DYNAMIC
+#
+# docker-trace traces STD_THREAD, OPENMP, and MPI on a DOT of SIZE 20 with
+# 3 workers and CYCLIC chunks of 4. MODEL picks one model, and the other
+# fields and CONFIG work as in docker-run:
+#
+#   make docker-trace MODEL=MPI SCHEDULE=DYNAMIC
 #
 # docker-race takes SIZE, THREADS, and SEED (defaults 100000, 4, 42):
 #
@@ -75,7 +82,7 @@ docker-input: docker-image
 docker-%: docker-image
 	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
 
-HOST_BLOCKED := all run input test cases clean race all-models
+HOST_BLOCKED := all run input test cases clean race all-models trace
 
 .PHONY: $(HOST_BLOCKED)
 
@@ -110,7 +117,7 @@ RACE_SRCS := demo/race.cpp src/sequential.cpp
 FIELDS   := WORKLOAD MODE MODEL SIZE THREADS PROCESSES SCHEDULE CHUNK SEED REPETITIONS
 SETTINGS := $(foreach f,$(FIELDS),$(if $(filter command line,$(origin $(f))),$(f)=$($(f))))
 
-.PHONY: all run input test cases clean race all-models
+.PHONY: all run input test cases clean race all-models trace
 
 all: $(PROG)
 
@@ -133,6 +140,10 @@ run: $(PROG)
 # after a failure and exiting nonzero at the end.
 all-models: $(PROG)
 	@tests/all_models.sh $(if $(CONFIG),--base $(CONFIG)) $(filter-out WORKLOAD=% MODE=%,$(SETTINGS))
+
+# Runs TRACE for each model, or only MODEL, on a small input.
+trace: $(PROG)
+	@tests/trace_demo.sh $(if $(CONFIG),--base $(CONFIG)) $(SETTINGS)
 
 # Saves stdin as build/input.txt, then runs it the same way as docker-run.
 input: $(PROG)

@@ -55,27 +55,6 @@ static void makePoints(long long size, unsigned long long seed,
     }
 }
 
-static long long predictRacy(const vector<double>& x, const vector<double>& y,
-        int threads) {
-    const long long size = static_cast<long long>(x.size());
-    const long long rounds = (size + threads - 1) / threads;
-    long long count = 0;
-
-    for (long long r = 0; r < rounds; r++) {
-        bool anyHit = false;
-        for (int t = 0; t < threads; t++) {
-            const long long i = r * threads + t;
-            if (i < size && isInside(x, y, i)) {
-                anyHit = true;
-            }
-        }
-        if (anyHit) {
-            count++;
-        }
-    }
-    return count;
-}
-
 static bool parseNumber (const char* text, unsigned long long low,
         unsigned long long high, unsigned long long& value) {
     if (*text == '\0') {
@@ -149,12 +128,10 @@ int main (int argc, char* argv[]) {
     makePoints(static_cast<long long>(size), seed, x, y);
 
     const long long expected = monte_carlo(x, y);
-    const long long predicted = predictRacy(x, y, static_cast<int>(threads));
 
     cout << "RACE DEMO WORKLOAD: PI   SIZE: " << size
         << "  THREADS: " << threads << "  SEED: " << seed << "\n";
     cout << left << setw(20) << "SEQUENTIAL" << " INSIDE: " << expected << "\n";
-    cout << left << setw(20) << "PREDICTED RACY" << " INSIDE: " << predicted << "\n";
 
     const int count = static_cast<int>(threads);
     printResult("STD_THREAD RACY", countThreads(x, y, count, true), expected);
