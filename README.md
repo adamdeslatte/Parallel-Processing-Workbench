@@ -87,6 +87,7 @@ Other targets:
 
 ```sh
 make                 # build build/prog without running it
+make docker-all-models  # run every workload in every model, see below
 make docker-race     # run the race condition demo, see below
 make docker-shell    # open a shell in the container
 make docker-clean    # remove build/
@@ -94,6 +95,36 @@ make docker-clean    # remove build/
 
 In `make docker-shell`, the same targets work without the `docker-` prefix,
 e.g. `make run MODE=OPENMP`.
+
+### Every workload in every model
+
+`make docker-all-models` runs LOOP, then DOT, then PI, each in `SEQUENTIAL`,
+`STD_THREAD`, `OPENMP`, and `MPI`, prints all twelve reports, and ends with a
+summary:
+
+```text
+== SUMMARY ==
+WORKLOAD MODEL       VALID                  AVG_MS      BEST_MS     WORST_MS
+LOOP     SEQUENTIAL  YES                     2.452        2.393        2.509
+LOOP     STD_THREAD  YES                     2.246        1.901        2.590
+...
+PI       MPI         YES                     0.768        0.743        0.792
+```
+
+It takes the same fields and `CONFIG` as `make docker-run`, applied to every
+run, except that it sets `WORKLOAD` and `MODE` itself:
+
+```sh
+make docker-all-models SIZE=10000000 THREADS=8 PROCESSES=8
+make docker-all-models SCHEDULE=DYNAMIC CHUNK=500
+make docker-all-models CONFIG=tests/cases/valid_dot_mpi_cyclic.txt
+```
+
+A run that fails shows its status, such as `NO` or `INVALID_INPUT`, in the
+`VALID` column. The remaining runs still go, and the target exits nonzero at
+the end. Each run's config and output are saved as
+`build/all_models_WORKLOAD_MODE.txt` and `.out`. The loop is in
+`tests/all_models.sh`.
 
 ### Without make
 

@@ -13,6 +13,7 @@
 #   make docker-shell       open a shell in the container
 #   make docker-clean       remove build/
 #   make docker-race        run the race condition demo in demo/race.cpp
+#   make docker-all-models  run every workload in every model, then summarize
 #
 # docker-run builds a config from defaults (DOT, SEQUENTIAL, SIZE 1000000),
 # and any config field set on the command line replaces its default.
@@ -29,6 +30,12 @@
 # test a mismatched or missing launcher:
 #
 #   make docker-run MODE=MPI PROCESSES=4 NP=2
+#
+# docker-all-models runs LOOP, DOT, then PI, each in SEQUENTIAL, STD_THREAD,
+# OPENMP, and MPI. It takes the same fields and CONFIG as docker-run, except
+# that it sets WORKLOAD and MODE itself:
+#
+#   make docker-all-models SIZE=10000000 SCHEDULE=DYNAMIC
 #
 # docker-race takes SIZE, THREADS, and SEED (defaults 100000, 4, 42):
 #
@@ -68,7 +75,7 @@ docker-input: docker-image
 docker-%: docker-image
 	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
 
-HOST_BLOCKED := all run input test cases clean race
+HOST_BLOCKED := all run input test cases clean race all-models
 
 .PHONY: $(HOST_BLOCKED)
 
@@ -103,7 +110,7 @@ RACE_SRCS := demo/race.cpp src/sequential.cpp
 FIELDS   := WORKLOAD MODE MODEL SIZE THREADS PROCESSES SCHEDULE CHUNK SEED REPETITIONS
 SETTINGS := $(foreach f,$(FIELDS),$(if $(filter command line,$(origin $(f))),$(f)=$($(f))))
 
-.PHONY: all run input test cases clean race
+.PHONY: all run input test cases clean race all-models
 
 all: $(PROG)
 
@@ -121,6 +128,11 @@ endif
 run: $(PROG)
 	@tests/make_config.sh $(if $(CONFIG),--base $(CONFIG)) $(SETTINGS) > $(BUILD)/run.txt
 	@tests/launch.sh $(BUILD)/run.txt
+
+# Runs every workload in every model with the same config, keeping going
+# after a failure and exiting nonzero at the end.
+all-models: $(PROG)
+	@tests/all_models.sh $(if $(CONFIG),--base $(CONFIG)) $(filter-out WORKLOAD=% MODE=%,$(SETTINGS))
 
 # Saves stdin as build/input.txt, then runs it the same way as docker-run.
 input: $(PROG)
