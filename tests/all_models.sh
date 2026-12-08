@@ -47,14 +47,20 @@ for workload in LOOP DOT PI; do
 done
 
 echo "== SUMMARY =="
+# SPEEDUP is the workload's SEQUENTIAL average divided by this model's, so
+# below 1 means the model was slower than sequential. SEQUENTIAL runs first
+# for each workload.
 printf '%s\n' "${rows[@]}" | awk '
-    BEGIN { printf "%-8s %-11s %-16s %12s %12s %12s\n", "WORKLOAD", "MODEL", "VALID", "AVG_MS", "BEST_MS", "WORST_MS" }
+    BEGIN { printf "%-8s %-11s %-16s %12s %12s %12s %9s\n", "WORKLOAD", "MODEL", "VALID", "AVG_MS", "BEST_MS", "WORST_MS", "SPEEDUP" }
     {
+        if ($2 == "SEQUENTIAL") sequential = $4
         printf "%-8s %-11s %-16s", $1, $2, $3
         for (i = 4; i <= 6; i++) {
             if ($i == "") printf " %12s", "-"
-            else printf " %12.3f", $i
+            else printf " %12.4f", $i
         }
+        if ($4 == "" || sequential == "" || $4 == 0) printf " %9s", "-"
+        else printf " %9.3g", sequential / $4
         printf "\n"
     }'
 

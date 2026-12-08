@@ -15,6 +15,7 @@
 #   make docker-race        run the race condition demo in demo/race.cpp
 #   make docker-all-models  run every workload in every model, then summarize
 #   make docker-trace       show TRACE mode for each model on a small input
+#   make docker-small       docker-all-models on a tiny input, where sequential wins
 #
 # docker-run builds a config from defaults (DOT, SEQUENTIAL, SIZE 1000000),
 # and any config field set on the command line replaces its default.
@@ -37,6 +38,12 @@
 # that it sets WORKLOAD and MODE itself:
 #
 #   make docker-all-models SIZE=10000000 SCHEDULE=DYNAMIC
+#
+# docker-small is docker-all-models with SIZE 100 and REPETITIONS 10, small
+# enough that starting threads and messaging ranks costs more than the work,
+# so sequential is fastest. Fields override those defaults:
+#
+#   make docker-small SIZE=10 THREADS=8
 #
 # docker-trace traces STD_THREAD, OPENMP, and MPI on a DOT of SIZE 20 with
 # 3 workers and CYCLIC chunks of 4. MODEL picks one model, and the other
@@ -82,7 +89,7 @@ docker-input: docker-image
 docker-%: docker-image
 	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
 
-HOST_BLOCKED := all run input test cases clean race all-models trace
+HOST_BLOCKED := all run input test cases clean race all-models trace small
 
 .PHONY: $(HOST_BLOCKED)
 
@@ -117,7 +124,7 @@ RACE_SRCS := demo/race.cpp src/sequential.cpp
 FIELDS   := WORKLOAD MODE MODEL SIZE THREADS PROCESSES SCHEDULE CHUNK SEED REPETITIONS
 SETTINGS := $(foreach f,$(FIELDS),$(if $(filter command line,$(origin $(f))),$(f)=$($(f))))
 
-.PHONY: all run input test cases clean race all-models trace
+.PHONY: all run input test cases clean race all-models trace small
 
 all: $(PROG)
 
@@ -140,6 +147,12 @@ run: $(PROG)
 # after a failure and exiting nonzero at the end.
 all-models: $(PROG)
 	@tests/all_models.sh $(if $(CONFIG),--base $(CONFIG)) $(filter-out WORKLOAD=% MODE=%,$(SETTINGS))
+
+# Runs every workload in every model on an input too small to be worth
+# parallelizing. Fields and CONFIG work as in all-models, and CONFIG skips the
+# small defaults.
+small: $(PROG)
+	@tests/all_models.sh $(if $(CONFIG),--base $(CONFIG),SIZE=100 REPETITIONS=10) $(filter-out WORKLOAD=% MODE=%,$(SETTINGS))
 
 # Runs TRACE for each model, or only MODEL, on a small input.
 trace: $(PROG)

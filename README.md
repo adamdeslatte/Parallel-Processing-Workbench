@@ -88,6 +88,7 @@ Other targets:
 ```sh
 make                 # build build/prog without running it
 make docker-all-models  # run every workload in every model, see below
+make docker-small    # the same on a tiny input, where sequential is fastest
 make docker-trace    # show TRACE mode for each model on a small input, see below
 make docker-race     # run the race condition demo, see below
 make docker-shell    # open a shell in the container
@@ -105,12 +106,15 @@ summary:
 
 ```text
 == SUMMARY ==
-WORKLOAD MODEL       VALID                  AVG_MS      BEST_MS     WORST_MS
-LOOP     SEQUENTIAL  YES                     2.452        2.393        2.509
-LOOP     STD_THREAD  YES                     2.246        1.901        2.590
+WORKLOAD MODEL       VALID                  AVG_MS      BEST_MS     WORST_MS   SPEEDUP
+LOOP     SEQUENTIAL  YES                    2.5825       2.5183       2.6554         1
+LOOP     STD_THREAD  YES                    1.8154       1.7715       1.8457      1.42
 ...
-PI       MPI         YES                     0.768        0.743        0.792
+PI       MPI         YES                    0.8344       0.7731       0.9433      3.53
 ```
+
+`SPEEDUP` is the workload's `SEQUENTIAL` average time divided by the model's,
+so above 1 means faster than sequential and below 1 means slower.
 
 It takes the same fields and `CONFIG` as `make docker-run`, applied to every
 run, except that it sets `WORKLOAD` and `MODE` itself:
@@ -126,6 +130,30 @@ A run that fails shows its status, such as `NO` or `INVALID_INPUT`, in the
 the end. Each run's config and output are saved as
 `build/all_models_WORKLOAD_MODE.txt` and `.out`. The loop is in
 `tests/all_models.sh`.
+
+### When sequential is faster
+
+`make docker-small` is `make docker-all-models` with `SIZE 100` and
+`REPETITIONS 10`. With so little work, starting threads, forking an OpenMP
+team, and passing MPI messages cost more than the work itself, so every
+parallel model is slower than sequential:
+
+```text
+WORKLOAD MODEL       VALID                  AVG_MS      BEST_MS     WORST_MS   SPEEDUP
+LOOP     SEQUENTIAL  YES                    0.0003       0.0003       0.0003         1
+LOOP     STD_THREAD  YES                    0.0893       0.0768       0.1020   0.00294
+LOOP     OPENMP      YES                    0.0017       0.0016       0.0025     0.153
+LOOP     MPI         YES                    0.0020       0.0013       0.0049     0.129
+...
+```
+
+`STD_THREAD` is slowest because it creates and joins new threads on every
+run, while OpenMP reuses its thread pool and the MPI ranks are already
+running. Fields override the defaults, and `CONFIG` skips them:
+
+```sh
+make docker-small SIZE=10 THREADS=8
+```
 
 ### Trace demo
 
