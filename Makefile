@@ -15,6 +15,9 @@
 #   make docker-all-models  run every workload in every model, then summarize
 #   make docker-trace       show TRACE mode for each model on a small input
 #   make docker-small       docker-all-models on a tiny input, where sequential wins
+#   make docker-loop        run LOOP in every model, then summarize
+#   make docker-dot         the same for DOT
+#   make docker-pi          the same for PI
 #
 # docker-run builds a config from defaults (DOT, SEQUENTIAL, SIZE 1000000),
 # and any config field set on the command line replaces its default.
@@ -37,6 +40,10 @@
 # that it sets WORKLOAD and MODE itself:
 #
 #   make docker-all-models SIZE=10000000 SCHEDULE=DYNAMIC
+#
+# docker-loop, docker-dot, and docker-pi do the same for one workload:
+#
+#   make docker-dot THREADS=8 PROCESSES=8
 #
 # docker-small is docker-all-models with SIZE 100 and REPETITIONS 10, small
 # enough that starting threads and messaging ranks costs more than the work,
@@ -90,7 +97,7 @@ docker-input: docker-image
 docker-%: docker-image
 	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
 
-HOST_BLOCKED := all run input test clean race all-models trace small
+HOST_BLOCKED := all run input test clean race all-models trace small loop dot pi
 
 .PHONY: $(HOST_BLOCKED)
 
@@ -125,7 +132,7 @@ RACE_SRCS := src/race.cpp src/sequential.cpp
 FIELDS   := WORKLOAD MODE MODEL SIZE THREADS PROCESSES SCHEDULE CHUNK SEED REPETITIONS
 SETTINGS := $(foreach f,$(FIELDS),$(if $(filter command line,$(origin $(f))),$(f)=$($(f))))
 
-.PHONY: all run input test clean race all-models trace small
+.PHONY: all run input test clean race all-models trace small loop dot pi
 
 all: $(PROG)
 
@@ -148,6 +155,13 @@ run: $(PROG)
 # after a failure and exiting nonzero at the end.
 all-models: $(PROG)
 	@tests/all_models.sh $(if $(CONFIG),--base $(CONFIG)) $(filter-out WORKLOAD=% MODE=%,$(SETTINGS))
+
+# Runs one workload in every model, like all-models.
+loop: ONLY := LOOP
+dot: ONLY := DOT
+pi: ONLY := PI
+loop dot pi: $(PROG)
+	@WORKLOADS=$(ONLY) tests/all_models.sh $(if $(CONFIG),--base $(CONFIG)) $(filter-out WORKLOAD=% MODE=%,$(SETTINGS))
 
 # Runs every workload in every model on an input too small to be worth
 # parallelizing. Fields and CONFIG work as in all-models, and CONFIG skips the

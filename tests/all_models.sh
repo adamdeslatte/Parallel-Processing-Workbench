@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs LOOP, then DOT, then PI, each in SEQUENTIAL, STD_THREAD, OPENMP, and
-# MPI, printing every report and then a summary of all twelve. Arguments are
+# MPI, printing every report and then a summary of every run. WORKLOADS, if
+# set, picks which workloads to run instead, e.g. WORKLOADS=DOT. Arguments are
 # passed to make_config.sh, so every run starts from the same config, with
 # WORKLOAD and MODE set for that run. A failed run doesn't stop the others,
 # but the script exits nonzero at the end.
@@ -8,7 +9,7 @@
 # Each run's config and output are saved as build/all_models_WORKLOAD_MODE.txt
 # and .out.
 #
-# Usage: all_models.sh [--base FILE] [KEY=VALUE...]
+# Usage: [WORKLOADS="LOOP DOT PI"] all_models.sh [--base FILE] [KEY=VALUE...]
 set -uo pipefail
 
 build=build
@@ -20,7 +21,7 @@ field() {
     awk -v key="$1:" '$1 == key { print $2; exit }' "$2"
 }
 
-for workload in LOOP DOT PI; do
+for workload in ${WORKLOADS:-LOOP DOT PI}; do
     for mode in SEQUENTIAL STD_THREAD OPENMP MPI; do
         name=$build/all_models_${workload,,}_${mode,,}
         if ! tests/make_config.sh "$@" WORKLOAD=$workload MODE=$mode > $name.txt; then

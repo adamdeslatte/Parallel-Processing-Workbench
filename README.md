@@ -61,6 +61,9 @@ work without the `docker-` prefix, e.g. `make run MODE=OPENMP`.
 | `make docker-run`        | Build and run one config                                       | [Running one config](#running-one-config) |
 | `make docker-input`      | Type or pipe a config, then run it                             | [Running one config](#running-one-config) |
 | `make docker-all-models` | Run every workload in every model and print a speedup summary  | [Every workload in every model](#every-workload-in-every-model) |
+| `make docker-loop`       | Run LOOP in every model and print a speedup summary            | [One workload in every model](#one-workload-in-every-model) |
+| `make docker-dot`        | The same for DOT                                               | [One workload in every model](#one-workload-in-every-model) |
+| `make docker-pi`         | The same for PI                                                | [One workload in every model](#one-workload-in-every-model) |
 | `make docker-small`      | The same on a tiny input, where sequential is fastest          | [When sequential is faster](#when-sequential-is-faster) |
 | `make docker-trace`      | Show `TRACE` mode for each model on a small input              | [Trace demo](#trace-demo) |
 | `make docker-race`       | Run the race condition demo                                    | [Race condition demo](#race-condition-demo) |
@@ -150,6 +153,28 @@ A run that fails shows its status, such as `NO` or `INVALID_INPUT`, in the
 the end. Each run's config and output are saved as
 `build/all_models_WORKLOAD_MODE.txt` and `.out`. The loop is in
 `tests/all_models.sh`.
+
+### One workload in every model
+
+`make docker-loop`, `make docker-dot`, and `make docker-pi` do the same as
+`make docker-all-models` for just that workload: four reports, one per
+model, then a four-line summary.
+
+```text
+== SUMMARY ==
+WORKLOAD MODEL       VALID                  AVG_MS      BEST_MS     WORST_MS   SPEEDUP
+DOT      SEQUENTIAL  YES                    ...                                      1
+DOT      STD_THREAD  YES                    ...
+DOT      OPENMP      YES                    ...
+DOT      MPI         YES                    ...
+```
+
+They take the same fields and `CONFIG`, and ignore `WORKLOAD` and `MODE`:
+
+```sh
+make docker-dot THREADS=8 PROCESSES=8
+make docker-pi SIZE=10000000 SCHEDULE=DYNAMIC
+```
 
 ### When sequential is faster
 
