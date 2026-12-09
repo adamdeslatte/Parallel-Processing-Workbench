@@ -68,5 +68,4 @@ Testing/
 *.zip
 
 .idea/
-tests/cases/
 .DS_Store

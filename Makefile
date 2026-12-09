@@ -9,10 +9,9 @@
 #   make docker-run         run it, see below
 #   make docker-input       type a config, press Ctrl-D, and run it
 #   make docker-test        run every case in tests/cases
-#   make docker-cases       regenerate tests/cases
 #   make docker-shell       open a shell in the container
 #   make docker-clean       remove build/
-#   make docker-race        run the race condition demo in demo/race.cpp
+#   make docker-race        run the race condition demo in src/race.cpp
 #   make docker-all-models  run every workload in every model, then summarize
 #   make docker-trace       show TRACE mode for each model on a small input
 #   make docker-small       docker-all-models on a tiny input, where sequential wins
@@ -23,8 +22,8 @@
 #
 #   make docker-run MODE=OPENMP WORKLOAD=PI THREADS=8
 #   make docker-run MODE=STD_THREAD SCHEDULE=DYNAMIC CHUNK=500
-#   make docker-run CONFIG=tests/cases/bad_size_zero.txt
-#   make docker-run CONFIG=tests/cases/valid_dot_openmp_static.txt SIZE=10000000
+#   make docker-run CONFIG=tests/cases/invalid_size_letters.txt
+#   make docker-run CONFIG=tests/cases/sched_openmp_static.txt SIZE=10000000
 #
 # The config that ran is saved as build/run.txt. tests/launch.sh starts the
 # program under mpirun when the mode needs MPI, with PROCESSES ranks. NP=n
@@ -57,6 +56,8 @@
 #
 # Each test case is tests/cases/NAME.txt, a config, and NAME.expect, lines
 # that must all appear in the output. An optional NAME.np holds an NP value.
+# A race_NAME.txt holds the race demo's SIZE THREADS SEED instead of a config.
+# tests/README.md says what each case verifies.
 
 # The image sets IN_CONTAINER. Inside it, the targets below do the real work.
 # On the host, only the docker-* wrappers exist.
@@ -89,7 +90,7 @@ docker-input: docker-image
 docker-%: docker-image
 	@$(DOCKER_RUN) $(IMAGE) make $* $(MAKEOVERRIDES)
 
-HOST_BLOCKED := all run input test cases clean race all-models trace small
+HOST_BLOCKED := all run input test clean race all-models trace small
 
 .PHONY: $(HOST_BLOCKED)
 
@@ -117,14 +118,14 @@ HDRS  := $(wildcard src/*.h)
 CASES := $(wildcard tests/cases/*.txt)
 
 RACE      := $(BUILD)/race
-RACE_SRCS := demo/race.cpp src/sequential.cpp
+RACE_SRCS := src/race.cpp src/sequential.cpp
 
 # Config fields that can be set on the command line. Only command-line values
 # count, so environment variables with the same names are ignored.
 FIELDS   := WORKLOAD MODE MODEL SIZE THREADS PROCESSES SCHEDULE CHUNK SEED REPETITIONS
 SETTINGS := $(foreach f,$(FIELDS),$(if $(filter command line,$(origin $(f))),$(f)=$($(f))))
 
-.PHONY: all run input test cases clean race all-models trace small
+.PHONY: all run input test clean race all-models trace small
 
 all: $(PROG)
 
@@ -164,11 +165,12 @@ input: $(PROG)
 	@cat > $(BUILD)/input.txt
 	@tests/launch.sh $(BUILD)/input.txt
 
-# The race demo is its own program with its own main, so it is kept out of
-# src/ and built separately from $(PROG). It reuses monte_carlo from
-# sequential.cpp as the correct answer.
+# The race demo is its own program with its own main, built separately from
+# $(PROG). race.cpp is empty unless RACE_DEMO is defined, so it can sit in src/
+# and still be compiled into $(PROG) without a second main. It reuses
+# monte_carlo from sequential.cpp as the correct answer.
 $(RACE): $(RACE_SRCS) $(HDRS) | $(BUILD)
-	$(MPICXX) $(CXXFLAGS) $(MPIFLAGS) -fopenmp -pthread $(RACE_SRCS) -o $@
+	$(MPICXX) $(CXXFLAGS) $(MPIFLAGS) -DRACE_DEMO -fopenmp -pthread $(RACE_SRCS) -o $@
 
 # Only command-line values count, as with the config fields above.
 race_arg = $(if $(filter command line,$(origin $(1))),$($(1)),$(2))
@@ -177,7 +179,7 @@ race: $(RACE)
 	@$(RACE) $(call race_arg,SIZE,100000) $(call race_arg,THREADS,4) $(call race_arg,SEED,42)
 
 # Runs every case, even after a failure, so one failure doesn't hide others.
-test: $(PROG)
+test: $(PROG) $(RACE)
 	@status=0; count=0; \
 	for config in $(CASES); do \
 	  name=$${config%.txt}; \
@@ -188,7 +190,10 @@ test: $(PROG)
 	    echo "FAIL  $$case  missing $$name.expect"; status=1; continue; \
 	  fi; \
 	  np=$$(cat $$name.np 2>/dev/null || true); \
-	  NP=$$np timeout $(TIMEOUT) tests/launch.sh $$config > $$out 2>&1; \
+	  case $$case in \
+	    race_*) timeout $(TIMEOUT) $(RACE) $$(cat $$config) > $$out 2>&1 ;; \
+	    *) NP=$$np timeout $(TIMEOUT) tests/launch.sh $$config > $$out 2>&1 ;; \
+	  esac; \
 	  code=$$?; \
 	  missing=$$(grep -vxF -f $$out $$name.expect || true); \
 	  if [ $$code -eq 124 ]; then \
@@ -203,9 +208,6 @@ test: $(PROG)
 	done; \
 	if [ $$count -eq 0 ]; then echo "No test cases in tests/cases yet"; fi; \
 	exit $$status
-
-cases:
-	tests/make_cases.sh
 
 clean:
 	rm -rf $(BUILD)

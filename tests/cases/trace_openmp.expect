@@ -1,0 +1,13 @@
+STATUS: OK
+WORKERS: 3
+CHECKSUM: 15
+VALID: YES
+TRACE: ASSIGN thread 0 range [0, 3]
+TRACE: ASSIGN thread 0 range [12, 15]
+TRACE: ASSIGN thread 1 range [16, 19]
+TRACE: ASSIGN thread 1 range [4, 7]
+TRACE: ASSIGN thread 2 range [8, 11]
+TRACE: PARTIAL thread 0 value 6
+TRACE: PARTIAL thread 1 value 6
+TRACE: PARTIAL thread 2 value 3
+TRACE: REDUCE final value 15

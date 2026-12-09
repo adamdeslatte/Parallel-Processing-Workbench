@@ -1,5 +1,12 @@
 # starving-philosophers
 
+## Team Members
+- Carter Lewis
+- Josh Fulton
+- Adam Deslatte
+- Mason Baxter
+
+## Overview
 Runs three workloads (LOOP, DOT, and PI) sequentially and in parallel with
 `std::thread`, OpenMP, and MPI, checks each against the sequential result, and
 compares their running times. A config on stdin picks the workload and mode.
@@ -10,11 +17,7 @@ compares their running times. A config on stdin picks the workload and mode.
 | `OPENMP`     | Finished                                                     |
 | `STD_THREAD` | Implemented with STATIC, CYCLIC, and DYNAMIC scheduling |
 | `MPI`        | Implemented with STATIC, CYCLIC, and DYNAMIC scheduling |
-| `COMPARE`    | Not implemented yet                                          |
 | `TRACE`      | Implemented for `STD_THREAD`, `OPENMP`, and `MPI` models     |
-
-`COMPARE` currently reports `STATUS: UNSUPPORTED_MODE`. `TRACE` logs the
-warm-up run of `MODEL`; the timed trials run without logging.
 
 The program performs one unmeasured warm-up followed by REPETITIONS
 measured runs. It reports RESULT, CHECKSUM, average/best/worst elapsed
@@ -32,14 +35,40 @@ Only rank 0 computes the sequential reference, validates, and prints reports.
 MPI reports p workers for STATIC/CYCLIC and p - 1 for DYNAMIC, which requires
 at least two ranks. PROCESSES must match the launched MPI communicator size.
 
-## Setup
+### LOOP
+The loop workload fills a dynamically sized array with the following formula:
 
-Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and
-make sure it's running. Everything builds and runs in the container, so you
-don't need a compiler or MPI on your own machine. Edit the code on your machine
-as usual, since the repo is mounted into the container.
+For every i, data[i] = (i * i + 3 * i + 7) % M
 
-## Running
+### DOT
+This workload simply calculates the dot product of two vectors, a and b.
+
+### PI
+This workload calculates an estimation of pi using a Monte Carlo estimation technique.
+## Compiling
+This project was developed using C++11, compiled with the following command:
+```bash
+mpic++ -std=c++17 -O2 -Wall -Wextra -DOMPI_SKIP_MPICXX -fopenmp -pthread src/*.cpp -o prog
+```
+## Make Commands
+
+Every command runs in Docker. Inside `make docker-shell`, the same targets
+work without the `docker-` prefix, e.g. `make run MODE=OPENMP`.
+
+| Command                  | What it does                                                   | Details |
+|--------------------------|----------------------------------------------------------------|---------|
+| `make`                   | Build `build/prog` without running it                          |         |
+| `make docker-run`        | Build and run one config                                       | [Running one config](#running-one-config) |
+| `make docker-input`      | Type or pipe a config, then run it                             | [Running one config](#running-one-config) |
+| `make docker-all-models` | Run every workload in every model and print a speedup summary  | [Every workload in every model](#every-workload-in-every-model) |
+| `make docker-small`      | The same on a tiny input, where sequential is fastest          | [When sequential is faster](#when-sequential-is-faster) |
+| `make docker-trace`      | Show `TRACE` mode for each model on a small input              | [Trace demo](#trace-demo) |
+| `make docker-race`       | Run the race condition demo                                    | [Race condition demo](#race-condition-demo) |
+| `make docker-test`       | Run every test case                                            | [Tests](#tests) |
+| `make docker-shell`      | Open a shell in the container                                  |         |
+| `make docker-clean`      | Remove `build/`                                                |         |
+
+### Running one config
 
 `make docker-run` builds the program and runs it. Set any config field on the
 command line, and the rest keep their defaults:
@@ -49,6 +78,7 @@ make docker-run                                    # DOT, SEQUENTIAL, SIZE 10000
 make docker-run MODE=OPENMP WORKLOAD=PI THREADS=8
 make docker-run MODE=OPENMP SCHEDULE=DYNAMIC CHUNK=500 REPETITIONS=10
 make docker-run MODE=STD_THREAD WORKLOAD=LOOP SCHEDULE=CYCLIC CHUNK=100
+make docker-run MODE=MPI PROCESSES=8
 ```
 
 | Field         | Default      | Values                                                    |
@@ -64,39 +94,29 @@ make docker-run MODE=STD_THREAD WORKLOAD=LOOP SCHEDULE=CYCLIC CHUNK=100
 | `SEED`        | `12345`      | Base random seed                                          |
 | `REPETITIONS` | `5`          | Timed runs to average                                     |
 
-To run a config file, pass `CONFIG`. Fields on the command line still override
-it, and with none the file reaches the program exactly as written, mistakes
+**From a file.** Pass `CONFIG`. Fields on the command line still override it,
+and with none the file reaches the program exactly as written, mistakes
 included:
 
 ```sh
-make docker-run CONFIG=tests/cases/bad_size_zero.txt
-make docker-run CONFIG=tests/cases/valid_dot_openmp_static.txt SIZE=10000000
+make docker-run CONFIG=tests/cases/invalid_size_letters.txt
+make docker-run CONFIG=tests/cases/sched_openmp_static.txt SIZE=10000000
 ```
 
-To type a config yourself, run `make docker-input`, enter the lines, then
-press Ctrl-D on a new line. It also reads a piped file, as in
-`make docker-input < my_config.txt`.
+**Typed in.** Run `make docker-input`, enter the lines, then press Ctrl-D on a
+new line. It also reads a piped file, as in `make docker-input < my_config.txt`.
 
-The configs that ran are saved as `build/run.txt` and `build/input.txt`.
-MPI runs start under `mpirun --bind-to none` with `PROCESSES` ranks.
-SEQUENTIAL, STD_THREAD, and OPENMP require one process. `tests/launch.sh`
-selects the launch command from the mode. `NP=n` overrides the launch rank
-count, and `NP=0` runs without `mpirun`.
-
-Other targets:
+**How it launches.** MPI runs, and `TRACE` with `MODEL MPI`, start under
+`mpirun --bind-to none` with `PROCESSES` ranks. `SEQUENTIAL`, `STD_THREAD`,
+and `OPENMP` run as one process. `tests/launch.sh` picks the launch command
+from the mode. `NP=n` overrides the rank count and `NP=0` runs without
+`mpirun`, which is useful for testing a mismatched launch:
 
 ```sh
-make                 # build build/prog without running it
-make docker-all-models  # run every workload in every model, see below
-make docker-small    # the same on a tiny input, where sequential is fastest
-make docker-trace    # show TRACE mode for each model on a small input, see below
-make docker-race     # run the race condition demo, see below
-make docker-shell    # open a shell in the container
-make docker-clean    # remove build/
+make docker-run MODE=MPI PROCESSES=4 NP=2          # STATUS: INVALID_INPUT
 ```
 
-In `make docker-shell`, the same targets work without the `docker-` prefix,
-e.g. `make run MODE=OPENMP`.
+The configs that ran are saved as `build/run.txt` and `build/input.txt`.
 
 ### Every workload in every model
 
@@ -122,7 +142,7 @@ run, except that it sets `WORKLOAD` and `MODE` itself:
 ```sh
 make docker-all-models SIZE=10000000 THREADS=8 PROCESSES=8
 make docker-all-models SCHEDULE=DYNAMIC CHUNK=500
-make docker-all-models CONFIG=tests/cases/valid_dot_mpi_cyclic.txt
+make docker-all-models CONFIG=tests/cases/sched_mpi_cyclic.txt
 ```
 
 A run that fails shows its status, such as `NO` or `INVALID_INPUT`, in the
@@ -188,21 +208,9 @@ Each run's config and output are saved as `build/trace_MODEL.txt` and `.out`.
 The loop is in `tests/trace_demo.sh`. Lines from different threads or ranks
 can interleave in any order, since they print concurrently.
 
-### Without make
-
-In `make docker-shell`, compile everything in `src/` and pipe a config in:
-
-```sh
-g++ -std=c++17 -O2 -Wall -Wextra -fopenmp -pthread src/*.cpp -o prog
-./prog < tests/cases/valid_dot_openmp_static.txt
-```
-
-With no file, `./prog` waits for a config typed on the keyboard, ended with
-Ctrl-D.
-
 ## Race condition demo
 
-`demo/race.cpp` is a separate program that shows a controlled race condition
+`src/race.cpp` is a separate program that shows a controlled race condition
 on the PI workload. It counts points inside the circle with `std::thread`
 workers that share one counter, once with the race and once without it.
 
@@ -224,21 +232,20 @@ barrier sits between reading the shared count and writing it back, so every
 thread reads before any thread writes. In the racy version, each thread that
 hit stores the value it read plus one, so hits in the same round overwrite
 each other and only one counts. Because the barrier forces that interleaving,
-the wrong answer is the same every run, and the program predicts it ahead of
-time (`PREDICTED RACY`, one per round with any hit). The fixed version keeps
+the wrong answer is the same every run. The fixed version keeps
 the same barriers but increments with `fetch_add`, which reads and writes in
 one step, so no hit is lost and it matches `SEQUENTIAL`.
 
 The points are made the same way as in `main.cpp`, so `SEQUENTIAL` equals the
 `CHECKSUM` from `make docker-run WORKLOAD=PI` with the same `SIZE` and `SEED`.
 Every round waits on two barriers, so the demo is much slower than the main
-program. It isn't part of `make docker-test`.
+program. `make docker-test` runs it as the `race_pi` case.
 
-## Source files
+## Source files for submission
 
 | File                 | Purpose                                                                  |
 |----------------------|--------------------------------------------------------------------------|
-| `src/common.h`       | `Config` and `Data`, plus the declarations of every model's functions    |
+| `src/common.h`       | `Config` and `Data` types, plus the declarations of every model's functions    |
 | `src/main.cpp`       | Reads and checks the config, makes the data, runs the model, and prints the report |
 | `src/sequential.cpp` | `fillArray`, `dot_product`, and `monte_carlo`, the source of truth       |
 | `src/mpi.cpp`       | MPI work assignment and collective reductions for all three workloads |
@@ -247,7 +254,7 @@ program. It isn't part of `make docker-test`.
 | `src/thread_scheduler.h` | Thread scheduling, joining, and partial-result reduction |
 | `src/timing.cpp`     | Calculates average, best, and worst elapsed times |
 | `src/validation.cpp` | Compares workload results against the sequential reference |
-| `demo/race.cpp`      | Standalone race condition demo, built by `make docker-race` |
+| `src/race.cpp`      | Standalone race condition demo, built by `make docker-race` |
 
 `main.cpp` checks the whole config before checking whether its mode is
 supported, so a bad config reports `INVALID_INPUT` whatever its mode.
@@ -287,53 +294,22 @@ with a nonzero status.
 
 ```sh
 make docker-test     # run every case in tests/cases
-make docker-cases    # regenerate tests/cases from tests/make_cases.sh
+make docker-test CASES="tests/cases/pi_mpi.txt tests/cases/race_pi.txt"   # just these
 ```
 
-To run only some cases, list them:
-
-```sh
-make docker-test CASES="tests/cases/valid_dot_openmp_static.txt tests/cases/valid_pi_openmp_dynamic.txt"
-```
+The cases cover the course's required set: small and large LOOP and DOT runs,
+Monte Carlo pi, invalid input, thread and process count edge cases, every
+schedule in every parallel model, trace mode for each model, and the race
+condition demo. [`tests/README.md`](tests/README.md) lists every case with its
+input, expected status, expected checksum and validation result, and what it
+verifies.
 
 Each case is `NAME.txt`, a config, and `NAME.expect`, lines that must all
-appear in the output. An optional `NAME.np` sets the launch rank count. A case
+appear in the output. An optional `NAME.np` sets the launch rank count, and
+`race_NAME.txt` holds the race demo's arguments instead of a config. A case
 fails if the program exits with an error or runs for more than 60 seconds,
 which catches ranks that hang on an error path. Each case's output is saved
-as `build/NAME.out`.
-
-| Prefix     | What it checks                                                                        |
-|------------|---------------------------------------------------------------------------------------|
-| `valid_`   | A finished model in every workload and schedule gives `STATUS: OK` and `VALID: YES`   |
-| `unbuilt_` | A model that isn't finished reports `STATUS: UNSUPPORTED_MODE`                        |
-| `ok_`      | Unusual but valid configs: reordered fields, Windows line endings, blank lines, and so on |
-| `bad_`     | Invalid configs report the right status                                               |
-
-The `bad_` cases check invalid input, mismatched MPI process counts,
-single-rank dynamic MPI, and unsupported execution modes or launches.
+as `build/NAME.out`. The cases are written by hand, so to add one, add its
+`.txt` and `.expect` and a row in `tests/README.md`.
 
 GitHub Actions runs `make docker-test` on every push and pull request.
-
-## Finishing a mode
-
-Once a mode works, add it in two places, which must match:
-
-- `SUPPORTED_MODES` in `src/main.cpp`
-- `FINISHED` in `tests/make_cases.sh`
-
-Then run `make docker-cases`, which turns that mode's `unbuilt_` cases into
-`valid_` cases, and `make docker-test`. Commit the regenerated `tests/cases`
-with the code, and update the status table above.
-
-### STD_THREAD
-
-`STD_THREAD` implements all three workloads in `src/threads.cpp`.
-`src/thread_scheduler.h` creates and joins workers, using contiguous blocks
-for STATIC, round-robin chunks for CYCLIC, and a mutex-protected chunk counter
-for DYNAMIC. Each worker accumulates local results before the final reduction.
-The functions use `cfg.threads`, `cfg.schedule`, and `cfg.chunk` and are already
-called by `main.cpp`, which times and validates each measured run.
-
-### Later milestones
-
-COMPARE still needs a runner that coordinates all four models.

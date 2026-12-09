@@ -1,5 +1,9 @@
 //authors: josh fulton, adam deslatte, mason baxter, carter lewis
 
+// The race condition demo, a separate program from build/prog with its own
+// main. It compiles only with RACE_DEMO defined, as make docker-race does, so
+// building everything in src/ into build/prog leaves this file empty.
+#ifdef RACE_DEMO
 #include <cerrno>
 #include <climits>
 #include <condition_variable>
@@ -12,7 +16,7 @@
 #include <string>
 #include <thread>
 
-#include "../src/common.h"
+#include "common.h"
 
 class Barrier {
     public:
@@ -139,3 +143,5 @@ int main (int argc, char* argv[]) {
 
     return 0;
 }
+
+#endif // RACE_DEMO
