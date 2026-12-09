@@ -85,7 +85,6 @@ TTY := $(shell [ -t 0 ] && echo t)
 .PHONY: docker-image docker-shell docker-input
 
 docker-image:
-	@echo "Checking Docker image (the first build takes a few minutes)..."
 	@docker build -q -t $(IMAGE) . > /dev/null
 
 docker-shell: docker-image
