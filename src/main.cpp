@@ -18,7 +18,6 @@
 
 #include "common.h"
 
-const string SUPPORTED_MODES = "SEQUENTIAL STD_THREAD OPENMP MPI TRACE";
 bool tracing = false;
 
 // What gets reported for a run.
@@ -96,13 +95,16 @@ bool is_one_of(const string &word, const string &choices)
 // text are all rejected.
 bool parse_number(const string &text, unsigned long long max, unsigned long long &out)
 {
+    // Return false if empty string
     if (text.empty())
         return false;
     out = 0;
     for (size_t i = 0; i < text.size(); i++)
     {
+        // return false if invalid character
         if (text[i] < '0' || text[i] > '9')
             return false;
+        // Build value of input integer, saving in pass-by-reference out
         unsigned long long digit = text[i] - '0';
         if (out > (max - digit) / 10)
             return false; // would go over max
@@ -115,43 +117,46 @@ bool parse_number(const string &text, unsigned long long max, unsigned long long
 // UNSUPPORTED_MODE.
 string parse_config(const string &text, Config &cfg)
 {
-    map<string, string> fields;
-    istringstream lines(text);
+    map<string, string> fields; // Contains each field of the input
+    istringstream lines(text); // Reads words from input
     string line;
     while (getline(lines, line))
     {
         if (!line.empty() && line[line.size() - 1] == '\r')
             line.erase(line.size() - 1);
-        istringstream words(line);
+        istringstream words(line); // String stream to read each line
         string key, value, extra;
         if (!(words >> key))
             continue; // blank line
-        if (!(words >> value) || (words >> extra))
+        if (!(words >> value) || (words >> extra)) // Should not have extra text, so return false
             return "INVALID_INPUT";
-        if (fields.count(key))
+        if (fields.count(key)) // key was repeated. i.e. MODE COMPARE \n MODE TRACE
             return "INVALID_INPUT"; // repeated key
         fields[key] = value;
     }
 
+    // Required fields
     string required = "WORKLOAD MODE SIZE THREADS PROCESSES SCHEDULE CHUNK SEED REPETITIONS";
     istringstream keys(required);
     string key;
     while (keys >> key)
     {
 
-        if (!fields.count(key))
+        if (!fields.count(key)) // if a required field is missing, reject
             return "INVALID_INPUT";
     }
     for (const auto &field : fields)
     {
-        if (!is_one_of(field.first, required + " MODEL"))
+        if (!is_one_of(field.first, required + " MODEL")) // If there is an unknown field, reject
             return "INVALID_INPUT";
     }
 
+    // Build configuration to be passed to each model
     cfg.workload = fields["WORKLOAD"];
     cfg.mode = fields["MODE"];
     cfg.schedule = fields["SCHEDULE"];
     unsigned long long size, threads, processes, chunk, repetitions;
+    // Check that each field has a value that makes sense. If not, reject all input
     bool valid = is_one_of(cfg.workload, "LOOP DOT PI") &&
                  is_one_of(cfg.schedule, "STATIC CYCLIC DYNAMIC") &&
                  parse_number(fields["SIZE"], LLONG_MAX, size) && size >= 1 &&
@@ -167,7 +172,7 @@ string parse_config(const string &text, Config &cfg)
     cfg.processes = processes;
     cfg.chunk = chunk;
     cfg.repetitions = repetitions;
-    // A well-formed config asking for a mode this program doesn't have.
+    // A well-formed config asking for a mode this program doesn't have. Reject with unsopported mode
     if (!is_one_of(cfg.mode, "SEQUENTIAL STD_THREAD OPENMP MPI COMPARE TRACE"))
     {
         return "UNSUPPORTED_MODE";
@@ -175,7 +180,7 @@ string parse_config(const string &text, Config &cfg)
 
     // MODEL is required for TRACE and not allowed otherwise.
     bool has_model = fields.count("MODEL") > 0;
-    if (has_model != (cfg.mode == "TRACE"))
+    if (has_model != (cfg.mode == "TRACE")) // If there is a model but no trace (or vice versa), reject
         return "INVALID_INPUT";
     if (has_model)
     {
@@ -185,23 +190,24 @@ string parse_config(const string &text, Config &cfg)
     }
 
     // The checks below apply to the model that will run, which TRACE picks.
+    // If a model is not required, the model to run is in the mode field.
     const string model = has_model ? cfg.model : cfg.mode;
 
     // MPI uses int indices and int counts in its collective calls.
+    // If size is too big, reject
     if (model == "MPI" && cfg.size > INT_MAX)
     {
         return "INVALID_INPUT";
     }
 
     // OpenMP's runtime schedule accepts an int chunk size.
+    // If size is too big, reject.
     if (model == "OPENMP" && cfg.schedule != "STATIC" &&
         min(cfg.chunk, cfg.size) > INT_MAX)
     {
         return "INVALID_INPUT";
     }
 
-    if (!is_one_of(cfg.mode, SUPPORTED_MODES))
-        return "UNSUPPORTED_MODE";
     return "OK";
 }
 
@@ -210,14 +216,24 @@ string parse_config(const string &text, Config &cfg)
 // ---------------------------------------------------------------------------
 
 // Fills the arrays the workload needs from SEED.
+//
+// Used mt19937  because it has a higher max on all systems,
+// it produces real distributions, and it generates random
+// floating-point numbers much easier than rand()
+//
+// Fill data for all models and all runs. Guarantees that 
+// each run of each workload has the same data, so validation
+// assumes that each returned value will be identical.
 Data make_data(const Config &cfg)
 {
     Data data;
     mt19937_64 gen(cfg.seed);
+    // Set size of loop data
     if (cfg.workload == "LOOP")
     {
         data.loop.resize(cfg.size);
     }
+    // Fill dot product data
     else if (cfg.workload == "DOT")
     {
         uniform_real_distribution<double> dis(-1.0, 1.0);
@@ -229,6 +245,7 @@ Data make_data(const Config &cfg)
             data.b[i] = dis(gen);
         }
     }
+    // Fill pi data, random points in the rectangle (0.0, 1.0)
     else
     {
         uniform_real_distribution<double> dis(0.0, 1.0);
@@ -278,6 +295,9 @@ double run_model(const string &model, const Config &cfg, Data &data)
     if (model == "OPENMP")
         setup_openmp(cfg);
 
+    //-----------------------------------------------
+    //      Run loop, whichever model is selected
+    //-----------------------------------------------
     if (cfg.workload == "LOOP")
     {
         if (model == "OPENMP")
@@ -298,6 +318,10 @@ double run_model(const string &model, const Config &cfg, Data &data)
         }
         return 0;
     }
+
+    //-----------------------------------------------
+    //      Run dot, whichever model is selected
+    //-----------------------------------------------
     if (cfg.workload == "DOT")
     {
         if (model == "OPENMP")
@@ -310,6 +334,10 @@ double run_model(const string &model, const Config &cfg, Data &data)
             return dot_product_threads(data.a, data.b, cfg);
         return dot_product(data.a, data.b);
     }
+
+    //-----------------------------------------------
+    //      Run pi, whichever model is selected
+    //-----------------------------------------------
     else
     {
         if (model == "OPENMP")
@@ -334,12 +362,12 @@ Result summarize(const Config &cfg, const Data &data, double answer)
     Result result = {0, 0};
     if (cfg.workload == "LOOP")
     {
-        // Weighting each value by its index catches values written to the wrong
-        // place.
+        // Weighting each value by its index catches values written to the wrong place.
         for (long long i = 0; i < cfg.size; i++)
         {
             result.value += data.loop[i];
             // Weighted checksum modulo 2^63, computed using unsigned arithmetic.
+            // Because using ULL, overflows safely wrap
             const unsigned long long term =
                 static_cast<unsigned long long>(data.loop[i]) *
                 static_cast<unsigned long long>(i + 1);
@@ -347,6 +375,7 @@ Result summarize(const Config &cfg, const Data &data, double answer)
             const unsigned long long total =
                 static_cast<unsigned long long>(result.checksum) + term;
 
+            // Make sure checksum is not negative
             result.checksum = static_cast<long long>(
                 total & static_cast<unsigned long long>(LLONG_MAX));
         }
@@ -364,6 +393,7 @@ Result summarize(const Config &cfg, const Data &data, double answer)
     return result;
 }
 
+// Print output to the screen, following defined output format
 void print_report(
     const Config &cfg,
     Result result,
@@ -405,13 +435,16 @@ int main(int argc, char **argv)
 
         Config cfg{};
         string status;
+
+        // Final MPI input checks
         if (rank == 0)
         {
-            status = parse_config(read_config(), cfg);
+            status = parse_config(read_config(), cfg); // read and parse config
             if (status == "OK" && minimumSupport < MPI_THREAD_FUNNELED)
             {
                 status = "UNSUPPORTED_MODE";
             }
+            // set model to correct model, depending on if it sb found in model or mode
             const string model = cfg.mode == "TRACE" ? cfg.model : cfg.mode;
             if (status == "OK")
             {

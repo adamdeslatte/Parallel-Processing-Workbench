@@ -4,8 +4,6 @@
 // main. It compiles only with RACE_DEMO defined, as make docker-race does, so
 // building everything in src/ into build/prog leaves this file empty.
 #ifdef RACE_DEMO
-#include <cerrno>
-#include <climits>
 #include <condition_variable>
 #include <cstdlib>
 #include <iomanip>
@@ -18,6 +16,8 @@
 
 #include "common.h"
 
+// Acts as a barrier between reads and writes for a controlled race condition demo.
+// Causes all threads to read before any thread writes, causing increments to be lost.
 class Barrier {
     public:
         explicit Barrier(int count): count_(count) {}
@@ -43,10 +43,12 @@ class Barrier {
         long long generation_ = 0;
 };
 
+// Function to check if a point is inside the circle for monte carlo estimation
 static bool isInside(const vector<double>& x, const vector<double>& y, long long i) {
     return x[i] * x[i] + y[i] * y[i] <= 1.0;
 }
 
+// Creates randomized data to be used in the race condition demo
 static void makePoints(long long size, unsigned long long seed,
         vector<double>& x, vector<double>& y) {
     mt19937_64 gen(seed);
@@ -59,21 +61,9 @@ static void makePoints(long long size, unsigned long long seed,
     }
 }
 
-static bool parseNumber (const char* text, unsigned long long low,
-        unsigned long long high, unsigned long long& value) {
-    if (*text == '\0') {
-        return false;
-    }
-    for (const char* c = text; *c != '\0'; c++) {
-        if (*c < '0' || *c > '9') {
-            return false;
-        }
-    }
-    errno = 0;
-    value = strtoull(text, nullptr, 10);
-    return errno == 0 && value >= low && value <= high;
-}
-
+// Function that counts points inside the circle.
+// bool racy controlls if it uses the racy or fixed synchronization.
+//
 static long long countThreads (const vector<double>& x, const vector<double>& y,
         int threads, bool racy) {
     const long long size = static_cast<long long>(x.size());
@@ -109,6 +99,7 @@ static long long countThreads (const vector<double>& x, const vector<double>& y,
     return inside.load();
 }
 
+// Prints results to the screen
 static void printResult (const string& label, long long inside, long long expected) {
     cout << left << setw(20) << label << " INSIDE: " << inside
         << "  LOST: " << expected - inside << "\n";
@@ -120,13 +111,13 @@ int main (int argc, char* argv[]) {
     unsigned long long threads = 4;
     unsigned long long seed = 42;
 
-    if (argc > 4 ||
-            (argc > 1 && !parseNumber(argv[1], 1, LLONG_MAX, size)) ||
-            (argc > 2 && !parseNumber(argv[2], 2, 1024, threads)) ||
-            (argc > 3 && !parseNumber(argv[3], 0, ULLONG_MAX, seed))) {
+    if (argc > 4) {
         cerr << "usage: " << argv[0] << " [SIZE >= 1 [THREADS 2..1024 [SEED]]]\n";
         return 1;
     }
+    if (argc > 1) size = strtoull(argv[1], nullptr, 10);
+    if (argc > 2) threads = strtoull(argv[2], nullptr, 10);
+    if (argc > 3) seed = strtoull(argv[3], nullptr, 10);
 
     vector<double> x, y;
     makePoints(static_cast<long long>(size), seed, x, y);

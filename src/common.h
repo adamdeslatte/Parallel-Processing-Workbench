@@ -23,7 +23,8 @@ struct Config {
 
 };
 
-extern bool tracing;
+extern bool tracing; // Share the same tracing variable across files
+                     // Used in mpi.cpp, openmp.cpp, threads.cpp, sequential.cpp, and main.cpp
 
 // The arrays the workloads use, filled from SEED before any timing starts.
 // LOOP writes loop, DOT reads a and b, and PI reads the points x and y.
@@ -32,15 +33,6 @@ struct Data {
     vector<double> a, b;
     vector<double> x, y;
 };
-
-struct TimeStats {
-    double avg_time;
-    double best_time;
-    double worst_ms;
-    double speedup;
-    double efficiency;
-};
-
 
 const int M = 3;
 
@@ -68,6 +60,7 @@ long long monte_carlo_threads(const vector<double>& x, const vector<double>& y, 
 // Actual team size recorded inside the OpenMP workload.
 extern int openmp_workers;
 
+// Struct to hold time statistics for summary and analysis
 struct TimingStats {
     double average;
     double best;
@@ -77,6 +70,7 @@ struct TimingStats {
 TimingStats summarize_times(const vector<double>& times);
 
 // validation.cpp
+// Used for validation
 bool validate_result(
     const Config& cfg,
     const vector<int>& expectedLoop,
@@ -84,8 +78,5 @@ bool validate_result(
     const Data& data,
     double actualAnswer
 );
-
-TimeStats execution_time(const Config& cfg, Data& data, vector<double>& x, vector<double>& y);
-
 
 #endif

@@ -8,9 +8,10 @@
 #include "common.h"
 #include <omp.h>
 
-// schedule(runtime) uses the thread count and schedule main set from the
-// config.
+// schedule(runtime) uses the thread count and schedule main set from the config
+// T is int for LOOP, double for DOT, and long long for PI
 template<typename T, typename Body>
+// Body(i) returns worker i's contribution to the total result, or the work done at each step
 static T traceLoop(long long n, Body body) {
     T total{};
 #pragma omp parallel
@@ -45,6 +46,7 @@ int openmp_workers = 1;
 
 void fillArray_openmp(vector<int>& data) {
     if (tracing) {
+        // [&] - lambda captures data by reference
         traceLoop<int>(data.size(), [&](long long i) {
             uint64_t r = i % M;
             data[i] = (r * r % M + 3 * r % M + 7) % M;
@@ -68,6 +70,7 @@ double dot_product_openmp(const vector<double>& v1, const vector<double>& v2) {
         throw std::runtime_error("Vectors must be equal size to take dot product.");
     }
 
+    // [&] - lambda captures v1 and v2 by reference
     if (tracing) return traceLoop<double>(v1.size(), [&](long long i) {return v1[i] * v2[i]; });
 
     double sum = 0;
@@ -85,6 +88,7 @@ double dot_product_openmp(const vector<double>& v1, const vector<double>& v2) {
 
 long long monte_carlo_openmp(const vector<double>& x, const vector<double>& y) {
     long long inside = 0;
+    // [&] - Lambda captures x and y by reference
     if (tracing) return traceLoop<long long>(x.size(), [&](long long i) {
         return x[i] * x[i] + y[i] * y[i] <= 1.0 ? 1LL : 0LL;
     });
