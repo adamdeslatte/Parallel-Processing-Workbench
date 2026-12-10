@@ -214,7 +214,7 @@ double dot_product_mpi(const std::vector<double>& v1,
             while (idleWorkers < workerCount) {
                 double workerPart = 0.0;
                 MPI_Status status;
-                //receives request for work from processes
+                //request for work and/or data calculated form worker
                 MPI_Recv(&workerPart, 1,
                     MPI_DOUBLE, MPI_ANY_SOURCE,
                     MPI_ANY_TAG, MPI_COMM_WORLD, &status);
@@ -271,7 +271,7 @@ double dot_product_mpi(const std::vector<double>& v1,
  * description: counts inner circle points using MPI processes
  * return: long long (total count of inside circle points)
  * precondition: MPI is initialized and config has correct parameters
- * postcondition: returns the inside circle counts from each process's part
+ * postcondition: returns global count using local counts from processes
  */
 
 long long monte_carlo_mpi(const vector<double>& x, const vector<double>& y, const Config& cfg) {
