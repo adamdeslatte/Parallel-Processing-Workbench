@@ -28,6 +28,12 @@ struct Result
     long long checksum;
 };
 
+/*
+description: helper function to allow strings to be broadcasted
+return: none
+precondition: MPI is initialized
+postcondition: string is broadcasted to all other ranks other than root
+*/
 void broadcast_string(string &str, int rank)
 {
     int length = 0;
